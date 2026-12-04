@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { verifyAudit } from "./api";
+import { useEffect, useMemo, useState } from "react";
+import { getHealth, verifyAudit } from "./api";
 import AboutPanel from "./components/AboutPanel";
 import AuditChainBadge from "./components/AuditChainBadge";
 import EntropyChart from "./components/EntropyChart";
@@ -12,6 +12,7 @@ import ThreatCounters from "./components/ThreatCounters";
 import ThreatLogTable from "./components/ThreatLogTable";
 import VaultPanel from "./components/VaultPanel";
 import { useAegisSocket } from "./hooks/useAegisSocket";
+import { sessionFiles, tally } from "./lib/session";
 
 type Tab = "live" | "intel" | "integrity" | "about";
 const TABS: { id: Tab; label: string }[] = [
@@ -26,6 +27,21 @@ export default function App() {
   const { toast, alert } = state;
   const [tab, setTab] = useState<Tab>("live");
   const [vaultKey, setVaultKey] = useState(0);
+  const [showAll, setShowAll] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+
+  // Demo-only controls (simulate, reset, tamper) exist only when the backend allows them.
+  useEffect(() => {
+    if (!state.connected) return;
+    getHealth().then((h) => setDemoMode(h.demo_mode)).catch(() => setDemoMode(false));
+  }, [state.connected]);
+
+  // The Live tab shows the current scan; earlier scans are one checkbox away.
+  const liveFiles = useMemo(
+    () => (showAll ? state.files : sessionFiles(state.files, Object.values(state.drives))),
+    [showAll, state.files, state.drives],
+  );
+  const liveStats = useMemo(() => tally(liveFiles), [liveFiles]);
 
   useEffect(() => {
     if (!toast) return;
@@ -55,7 +71,7 @@ export default function App() {
           CRITICAL: {alert.filename}
         </div>
       )}
-      <HeaderStatus connected={state.connected} drives={Object.values(state.drives)} audit={state.audit} />
+      <HeaderStatus connected={state.connected} demoMode={demoMode} drives={Object.values(state.drives)} audit={state.audit} />
       <nav className="border-b border-line bg-card/60" aria-label="Sections">
         <div className="mx-auto flex max-w-7xl gap-1 px-4">
           {TABS.map((t) => (
@@ -69,13 +85,14 @@ export default function App() {
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-4">
         {tab === "live" && (
           <>
-            <ThreatCounters stats={state.stats} />
+            <ThreatCounters stats={liveStats} allTime={state.stats} auditLength={state.audit?.length ?? null}
+              showAll={showAll} onShowAll={setShowAll} />
             <div className="grid gap-4 lg:grid-cols-3">
-              <EntropyChart files={state.files} />
-              <RiskMatrix files={state.files} />
+              <EntropyChart files={liveFiles} />
+              <RiskMatrix files={liveFiles} />
               <ScanQueueFeed lines={state.feed} />
             </div>
-            <ThreatLogTable files={state.files} onVaultChange={() => setVaultKey((k) => k + 1)} />
+            <ThreatLogTable files={liveFiles} onVaultChange={() => setVaultKey((k) => k + 1)} />
           </>
         )}
         {tab === "intel" && <IntelPanel />}
@@ -83,7 +100,7 @@ export default function App() {
         {tab === "integrity" && (
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="space-y-4">
-              <AuditChainBadge audit={state.audit} />
+              <AuditChainBadge audit={state.audit} demoMode={demoMode} />
               <VaultPanel refreshKey={vaultKey} />
             </div>
             <ReportPanel files={state.files} />

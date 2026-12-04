@@ -83,7 +83,18 @@ class IntelService:
         sha256 = sha256.lower()
         verdicts: list[IntelVerdict] = []
         for provider in self.providers:
-            if not provider.enabled or (provider.network and (self.offline or not network)):
+            if not provider.enabled:
+                continue
+            if provider.network and self.offline:
+                # Offline: no request is ever built. A still-fresh cached answer (for example
+                # from warm_cache) is read from the local database and reused.
+                cached = await self.cache.get(provider.name, sha256)
+                if cached is not None:
+                    verdicts.append(cached)
+                    if stop_on_known_good and cached.status == "known_good":
+                        break
+                continue
+            if provider.network and not network:
                 continue
             if provider.network:
                 cached = await self.cache.get(provider.name, sha256)

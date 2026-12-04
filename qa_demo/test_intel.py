@@ -14,6 +14,9 @@ from app.engine.intel.base import IntelVerdict
 from app.engine.intel.cache import TokenBucket
 from app.engine.intel.service import IntelService, worth_network_lookup
 
+MB_KEY = "Mb0123456789abcdefghijklmnopqrstuvwx"  # valid format, not a real key
+VT_KEY = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+
 EICAR = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
 MB_URL = "https://mb-api.abuse.ch/api/v1/"
 VT_URL = f"https://www.virustotal.com/api/v3/files/{EICAR}"
@@ -21,7 +24,7 @@ CIRCL_URL = f"https://hashlookup.circl.lu/lookup/sha256/{EICAR}"
 BACKEND_APP = Path(__file__).resolve().parents[1] / "backend" / "app"
 
 
-def make_service(monkeypatch, *, offline=False, mb="mb-test-key", vt="vt-test-key", sleeps=None):
+def make_service(monkeypatch, *, offline=False, mb=MB_KEY, vt=VT_KEY, sleeps=None):
     monkeypatch.setenv("AEGIS_INTEL_OFFLINE", "true" if offline else "false")
     monkeypatch.setenv("AEGIS_MB_AUTH_KEY", mb)
     monkeypatch.setenv("AEGIS_VT_API_KEY", vt)
@@ -49,7 +52,7 @@ async def test_malwarebazaar_malicious_sends_hash_only(monkeypatch, respx_mock):
     by = {v.provider: v for v in verdicts}
     assert by["malwarebazaar"].status == "malicious" and "EICAR" in by["malwarebazaar"].summary
     request = mb.calls.last.request
-    assert request.headers["Auth-Key"] == "mb-test-key"
+    assert request.headers["Auth-Key"] == MB_KEY
     form = dict(re.findall(r"([a-z_]+)=([^&]*)", request.content.decode()))
     assert form == {"query": "get_info", "hash": EICAR}  # nothing but the hash leaves the machine
     await svc.stop()
@@ -65,7 +68,7 @@ async def test_malwarebazaar_not_found_and_bad_status(monkeypatch, respx_mock):
     other = "ab" * 32
     respx_mock.get(f"https://hashlookup.circl.lu/lookup/sha256/{other}").mock(return_value=httpx.Response(404))
     v = {x.provider: x for x in await svc.lookup(other)}["malwarebazaar"]
-    assert v.status == "error" and "mb-test-key" not in v.summary
+    assert v.status == "error" and MB_KEY not in v.summary
     await svc.stop()
 
 
@@ -78,7 +81,7 @@ async def test_virustotal_thresholds(monkeypatch, respx_mock, mal, sus, expected
     route = respx_mock.get(VT_URL).mock(return_value=httpx.Response(200, json=vt_json(mal, sus)))
     v = {x.provider: x for x in await svc.lookup(EICAR)}["virustotal"]
     assert v.status == expected
-    assert route.calls.last.request.headers["x-apikey"] == "vt-test-key"
+    assert route.calls.last.request.headers["x-apikey"] == VT_KEY
     await svc.stop()
 
 
@@ -365,3 +368,89 @@ async def test_enrichment_is_saved_off_the_event_loop(monkeypatch, respx_mock):
     assert spy.calls[0][0] != loop_thread
     assert asyncio.get_running_loop() is not None
     await svc.stop()
+
+
+# ======================= QA audit: key hygiene, offline cache, origins ==========================
+@pytest.mark.parametrize("raw", [f" {MB_KEY}\n", f'"{MB_KEY}"', f"'{MB_KEY}'"])
+def test_pasted_key_whitespace_and_quotes_are_stripped(raw):
+    from app.config import clean_api_key
+
+    assert clean_api_key("AEGIS_MB_AUTH_KEY", raw) == (MB_KEY, None)
+
+
+def test_wrapped_or_malformed_keys_disable_the_provider_without_echoing_the_key():
+    from app.config import clean_api_key
+
+    wrapped = VT_KEY[:20] + "-" + VT_KEY[20:]  # the line-wrap hyphen seen in QA
+    key, problem = clean_api_key("AEGIS_VT_API_KEY", wrapped)
+    assert key == "" and "hyphen" in problem and wrapped not in problem
+    assert clean_api_key("AEGIS_VT_API_KEY", VT_KEY[:30])[0] == ""  # too short
+    assert clean_api_key("AEGIS_MB_AUTH_KEY", MB_KEY[:10] + "\n" + MB_KEY[10:])[0] == ""
+    assert clean_api_key("AEGIS_MB_AUTH_KEY", "   ") == ("", None)  # unset is not an error
+
+
+async def test_bad_key_means_provider_off_and_no_request_sent(monkeypatch):
+    svc = make_service(monkeypatch, mb=MB_KEY[:10] + "-" + MB_KEY[10:], vt=VT_KEY)
+    assert svc.settings.key_problems and "AEGIS_MB_AUTH_KEY" in svc.settings.key_problems[0]
+    assert svc.enabled_names() == ["local_ioc", "circl", "virustotal"]
+    await svc.stop()
+
+
+@respx.mock(assert_all_called=False)
+async def test_offline_mode_reuses_fresh_cache_but_sends_nothing(monkeypatch, respx_mock):
+    svc = make_service(monkeypatch)
+    respx_mock.get(CIRCL_URL).mock(return_value=httpx.Response(404))
+    respx_mock.post(MB_URL).mock(return_value=httpx.Response(200, json={"query_status": "hash_not_found"}))
+    respx_mock.get(VT_URL).mock(return_value=httpx.Response(200, json=vt_json(40)))
+    await svc.lookup(EICAR)  # warm the cache while online
+    svc.offline = True
+    online_calls = respx_mock.calls.call_count
+    verdicts = await svc.lookup(EICAR)
+    assert respx_mock.calls.call_count == online_calls
+    assert {v.provider for v in verdicts} >= {"virustotal", "malwarebazaar"}
+    assert all(v.cached for v in verdicts if v.provider != "local_ioc")
+    unseen = await svc.lookup("f" * 64)  # unseen hash offline: local IOC only, no request
+    assert [v.provider for v in unseen] == ["local_ioc"]
+    assert respx_mock.calls.call_count == online_calls
+    await svc.stop()
+
+
+@respx.mock(assert_all_called=False)
+async def test_auth_rejection_and_rate_limit_become_error_verdicts_not_crashes(monkeypatch, respx_mock):
+    svc = make_service(monkeypatch, sleeps=[])
+    respx_mock.get(CIRCL_URL).mock(return_value=httpx.Response(404))
+    respx_mock.post(MB_URL).mock(return_value=httpx.Response(401))
+    respx_mock.get(VT_URL).mock(return_value=httpx.Response(403))
+    got = {v.provider: v for v in await svc.lookup(EICAR)}
+    assert got["malwarebazaar"].status == "error" and "AEGIS_MB_AUTH_KEY" in got["malwarebazaar"].summary
+    assert got["virustotal"].status == "error" and "AEGIS_VT_API_KEY" in got["virustotal"].summary
+    respx_mock.post(MB_URL).mock(return_value=httpx.Response(429))
+    svc.cache._db.execute("DELETE FROM intel_cache")
+    mb = {v.provider: v for v in await svc.lookup(EICAR)}["malwarebazaar"]
+    assert mb.status == "error" and "rate limited" in mb.summary
+    await svc.stop()
+
+
+@respx.mock(assert_all_called=False)
+async def test_only_the_hash_leaves_the_machine(monkeypatch, respx_mock):
+    svc = make_service(monkeypatch)
+    circl = respx_mock.get(CIRCL_URL).mock(return_value=httpx.Response(404))
+    mb = respx_mock.post(MB_URL).mock(return_value=httpx.Response(200, json={"query_status": "hash_not_found"}))
+    vt = respx_mock.get(VT_URL).mock(return_value=httpx.Response(200, json=vt_json(0)))
+    await svc.lookup(EICAR)
+    assert mb.calls.last.request.content.decode() == f"query=get_info&hash={EICAR}"
+    for call in (circl, vt):
+        assert call.calls.last.request.content == b"" and call.calls.last.request.url.query == b""
+    await svc.stop()
+
+
+def test_extra_origins_are_normalised_and_wildcards_refused(monkeypatch):
+    from app.config import ConfigError, get_settings
+
+    monkeypatch.setenv("AEGIS_EXTRA_ORIGINS", " http://localhost:3000/ , ,http://127.0.0.1:3000")
+    get_settings.cache_clear()
+    assert get_settings().allowed_origins[2:] == ("http://localhost:3000", "http://127.0.0.1:3000")
+    monkeypatch.setenv("AEGIS_EXTRA_ORIGINS", "*")
+    get_settings.cache_clear()
+    with pytest.raises(ConfigError):
+        get_settings()

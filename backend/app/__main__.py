@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import sys
+import sysconfig
 
 from .config import get_settings
 
@@ -14,6 +15,13 @@ def main(argv: list[str] | None = None) -> int:
         help="serve (default): run the API on AEGIS_PORT; warm_cache: pre-fill the intel cache",
     )
     args = parser.parse_args(argv)
+    if sysconfig.get_platform().startswith("mingw"):
+        print(
+            "warning: this is the MSYS2/MinGW Python, which cannot install the pinned wheels "
+            "(externally-managed-environment). Use the official launcher: "
+            "py -3.12 -m venv backend\\.venv",
+            file=sys.stderr,
+        )
     settings = get_settings()
     if args.command == "warm_cache":
         from .warm_cache import warm

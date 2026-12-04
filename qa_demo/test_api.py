@@ -10,6 +10,9 @@ from fastapi.testclient import TestClient
 
 import generate_payloads as gp
 
+MB_KEY = "Mb0123456789abcdefghijklmnopqrstuvwx"  # valid format, not a real key
+VT_KEY = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+
 TELEMETRY_TS = Path(__file__).resolve().parents[1] / "frontend/src/types/telemetry.ts"
 
 
@@ -296,7 +299,7 @@ def test_quarantine_restore_flow_keeps_original_and_protects_demo_drive(client, 
 def test_quarantine_input_validation_and_missing_passphrase(client, drive, monkeypatch):
     assert client.post("/api/quarantine/zzz").status_code == 422
     assert client.post(f"/api/quarantine/{'a' * 32}").status_code == 404
-    assert client.post(f"/api/quarantine/{'a' * 32}/restore").status_code == 400
+    assert client.post(f"/api/quarantine/{'a' * 32}/restore").status_code == 404
     with app_client(drive, monkeypatch, AEGIS_VAULT_PASSPHRASE="") as c:
         r = c.post(f"/api/quarantine/{'a' * 32}")
         assert r.status_code == 503 and "AEGIS_VAULT_PASSPHRASE" in r.json()["detail"]
@@ -332,7 +335,7 @@ def mock_circl_404(router):
 
 def test_intel_lookup_endpoint_eicar_malicious_from_both_providers(drive, monkeypatch):
     with respx.mock(assert_all_called=False) as router, app_client(
-        drive, monkeypatch, AEGIS_INTEL_OFFLINE="false", AEGIS_MB_AUTH_KEY="k1", AEGIS_VT_API_KEY="k2"
+        drive, monkeypatch, AEGIS_INTEL_OFFLINE="false", AEGIS_MB_AUTH_KEY=MB_KEY, AEGIS_VT_API_KEY=VT_KEY
     ) as c:
         mock_circl_404(router)
         router.post("https://mb-api.abuse.ch/api/v1/").mock(return_value=httpx.Response(200, json={
@@ -380,7 +383,7 @@ def test_network_intel_escalates_row_and_moves_stats(drive, monkeypatch):
         return httpx.Response(200, json={"query_status": "hash_not_found"})
 
     with respx.mock(assert_all_called=False) as router, app_client(
-        drive, monkeypatch, AEGIS_INTEL_OFFLINE="false", AEGIS_MB_AUTH_KEY="k1"
+        drive, monkeypatch, AEGIS_INTEL_OFFLINE="false", AEGIS_MB_AUTH_KEY=MB_KEY
     ) as c:
         mock_circl_404(router)
         router.post("https://mb-api.abuse.ch/api/v1/").mock(side_effect=mb_handler)
@@ -413,7 +416,7 @@ def test_signed_report_matches_the_chained_record_even_after_enrichment(drive, m
         return httpx.Response(200, json={"query_status": "hash_not_found"})
 
     with respx.mock(assert_all_called=False) as router, app_client(
-        drive, monkeypatch, AEGIS_INTEL_OFFLINE="false", AEGIS_MB_AUTH_KEY="k1"
+        drive, monkeypatch, AEGIS_INTEL_OFFLINE="false", AEGIS_MB_AUTH_KEY=MB_KEY
     ) as c:
         mock_circl_404(router)
         router.post("https://mb-api.abuse.ch/api/v1/").mock(side_effect=mb_handler)
@@ -485,3 +488,78 @@ def test_reset_is_demo_only_and_refused_mid_scan(client, drive, monkeypatch):
     get_settings.cache_clear()
     assert client.post("/api/demo/reset").status_code == 403
     assert client.get("/api/health").json()["demo_mode"] is False
+
+
+# ======================= QA audit: tamper, gating, vault actions, concurrency ===================
+def test_tamper_is_one_way_and_undo_is_the_only_way_back(client):
+    run_scan(client)
+    assert client.post("/api/demo/tamper/undo").status_code == 409  # nothing to undo yet
+    idx = client.post("/api/demo/tamper").json()["tampered_index"]
+    again = client.post("/api/demo/tamper")  # used to toggle the record back to "verified"
+    assert again.status_code == 409 and "already tampered" in again.json()["detail"]
+    assert client.get("/api/audit/verify").json()["broken_at"] == idx  # still broken
+    assert client.post("/api/demo/tamper/undo").json() == {"restored": True}
+    assert client.get("/api/audit/verify").json()["valid"] is True
+    assert client.post("/api/demo/tamper/undo").status_code == 409  # undo is not a toggle either
+
+
+def test_tamper_endpoints_with_demo_mode_off_return_403_and_leave_the_chain_intact(
+    drive, monkeypatch
+):
+    with app_client(drive, monkeypatch, AEGIS_DEMO_MODE="true") as c:
+        run_scan(c)
+        audit_db = c.app.state.audit
+        before = audit_db.verify()
+    with app_client(drive, monkeypatch, AEGIS_DEMO_MODE="false") as c:
+        assert c.post("/api/demo/tamper").status_code == 403
+        assert c.post("/api/demo/tamper/undo").status_code == 403
+        assert c.get("/api/health").json()["demo_mode"] is False
+        assert c.app.state.audit.verify() == before and before.valid  # nothing was edited
+
+
+def test_simulate_while_scanning_is_409_not_a_second_scan(client, monkeypatch):
+    import threading
+
+    from app.core import usb_monitor
+
+    gate = threading.Event()
+    real = usb_monitor.analyze_file
+
+    def slow(path, **kw):
+        gate.wait(5)
+        return real(path, **kw)
+
+    monkeypatch.setattr(usb_monitor, "analyze_file", slow)
+    try:
+        assert client.post("/api/demo/simulate").status_code == 200
+        second = client.post("/api/demo/simulate")
+        third = client.post("/api/demo/simulate")
+        assert second.status_code == 409 and third.status_code == 409
+    finally:
+        gate.set()
+    wait_for(lambda: not client.app.state.hub.scanning() and client.app.state.audit.length() >= N)
+    assert client.app.state.audit.length() == N  # exactly one scan was recorded
+
+
+def test_vault_actions_are_chained_and_exports_never_overwrite(client):
+    event = critical_event(run_scan(client))
+    eid = event["event_id"]
+    base = client.app.state.audit.length()
+    assert client.post(f"/api/quarantine/{eid}").status_code == 200
+    first = client.post(f"/api/quarantine/{eid}/restore").json()
+    second = client.post(f"/api/quarantine/{eid}/restore").json()
+    assert first["restored_path"] != second["restored_path"]  # suffixed, not overwritten
+    assert first["restored_path"].endswith(".quarantined")  # never a runnable extension
+    assert [e["id"] for e in client.get("/api/quarantine").json()] == [eid]  # still in the vault
+    assert client.app.state.audit.length() == base + 3  # quarantine + 2 exports
+    records = client.app.state.audit.events_for_scan("vault")
+    assert [r["action"] for r in records] == ["QUARANTINE", "EXPORT", "EXPORT"]
+    assert client.get("/api/audit/verify").json()["valid"] is True
+    assert client.post("/api/reports/vault/sign?alg=ed25519").status_code == 404  # not a scan
+
+
+def test_unknown_origin_never_reaches_the_api_and_errors_carry_no_internals(client):
+    r = client.post("/api/demo/tamper", headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403 and r.json() == {"detail": "Cross-origin request refused"}
+    err = client.post("/api/quarantine/not-an-id")
+    assert err.status_code == 422 and "Traceback" not in err.text and "AEGIS_" not in err.text

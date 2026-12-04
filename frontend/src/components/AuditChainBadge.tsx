@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { tamper, undoTamper, verifyAudit } from "../api";
 import type { AuditVerifyResult } from "../types/telemetry";
+import { NOTICE_CLASS, toNotice, type Notice } from "../lib/notice";
 
 export function ChainChip({ audit }: { audit: AuditVerifyResult | null }) {
   if (!audit) return <span className="font-mono text-xs text-slate-500">chain: checking…</span>;
@@ -15,17 +16,17 @@ export function ChainChip({ audit }: { audit: AuditVerifyResult | null }) {
   );
 }
 
-export default function AuditChainBadge({ audit }: { audit: AuditVerifyResult | null }) {
+export default function AuditChainBadge({ audit, demoMode }: { audit: AuditVerifyResult | null; demoMode: boolean }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
-    setError(null);
+    setNotice(null);
     try {
       await fn(); // the server pushes AUDIT_STATUS to every client, so the badge updates itself
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
+      setNotice(toNotice(e));
     } finally {
       setBusy(false);
     }
@@ -50,16 +51,25 @@ export default function AuditChainBadge({ audit }: { audit: AuditVerifyResult | 
           className="rounded border border-live/50 bg-live/10 px-3 py-1.5 text-sm text-live hover:bg-live/20 disabled:opacity-40">
           Verify now
         </button>
-        <button type="button" disabled={busy} onClick={() => run(tamper)}
-          className="rounded border border-critical/50 px-3 py-1.5 text-sm text-critical hover:bg-critical/10 disabled:opacity-40">
-          Demo: tamper with a record
-        </button>
-        <button type="button" disabled={busy || !broken} onClick={() => run(undoTamper)}
-          className="rounded border border-line px-3 py-1.5 text-sm text-slate-300 hover:bg-line/60 disabled:opacity-40">
-          Undo tampering
-        </button>
+        {demoMode && (
+          <>
+            <button type="button" disabled={busy || audit === null || broken} onClick={() => run(tamper)}
+              title={broken ? "Already tampered: undo it first" : undefined}
+              className="rounded border border-critical/50 px-3 py-1.5 text-sm text-critical hover:bg-critical/10 disabled:opacity-40">
+              Demo: tamper with a record
+            </button>
+            <button type="button" disabled={busy || !broken} onClick={() => run(undoTamper)}
+              title={broken ? undefined : "Nothing to undo: the chain is verified"}
+              className="rounded border border-line px-3 py-1.5 text-sm text-slate-300 hover:bg-line/60 disabled:opacity-40">
+              Undo tampering
+            </button>
+          </>
+        )}
       </div>
-      {error && <p className="mt-2 text-xs text-critical" role="alert">{error}</p>}
+      {!demoMode && <p className="mt-2 text-[11px] text-slate-500">Tamper demo is off (AEGIS_DEMO_MODE=false).</p>}
+      {notice && (
+        <p className={`mt-2 text-xs ${NOTICE_CLASS[notice.tone]}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>
+      )}
     </section>
   );
 }

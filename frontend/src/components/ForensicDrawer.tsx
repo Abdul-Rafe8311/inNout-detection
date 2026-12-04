@@ -3,6 +3,7 @@ import { deleteOriginal, quarantine } from "../api";
 import type { Row } from "../hooks/useAegisSocket";
 import type { QuarantineEntry } from "../types/telemetry";
 import { clock, formatBytes, TIER_BADGE } from "../lib/tier";
+import { NOTICE_CLASS, toNotice, type Notice } from "../lib/notice";
 import SignReport from "./SignReport";
 import VerdictList from "./VerdictList";
 
@@ -33,16 +34,16 @@ function QuarantineActions({ file, onChange }: { file: Row; onChange: () => void
   const [entry, setEntry] = useState<QuarantineEntry | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
-    setError(null);
+    setNotice(null);
     try {
       await fn();
       onChange();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
+      setNotice(toNotice(e)); // "already quarantined" is a 409: shown as information, not red
     } finally {
       setBusy(false);
     }
@@ -82,7 +83,11 @@ function QuarantineActions({ file, onChange }: { file: Row; onChange: () => void
           {simulated && !entry.original_deleted && <p className="mt-1 text-[11px] text-slate-500">Deleting is disabled for the simulated demo drive.</p>}
         </div>
       )}
-      {error && <p className="text-xs text-critical" role="alert">{error}</p>}
+      {notice && (
+        <p className={`text-xs ${NOTICE_CLASS[notice.tone]}`} role={notice.tone === "error" ? "alert" : "status"}>
+          {notice.tone === "info" ? "ℹ " : ""}{notice.text}
+        </p>
+      )}
     </div>
   );
 }
