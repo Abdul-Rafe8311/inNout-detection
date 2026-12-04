@@ -16,6 +16,16 @@ import type {
   VerifyResult,
 } from "./types/telemetry";
 
+/** An API failure with its HTTP status, so the UI can tell a conflict from a real error. */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -31,7 +41,7 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
     } catch {
       /* non-JSON error body: keep the status text */
     }
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
   return (await res.json()) as T;
 }

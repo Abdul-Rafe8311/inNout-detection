@@ -15,6 +15,9 @@ from app.engine.intel.cache import TokenBucket
 from app.engine.intel.service import IntelService
 from fastapi.testclient import TestClient
 
+MB_KEY = "Mb0123456789abcdefghijklmnopqrstuvwx"  # valid format, not a real key
+VT_KEY = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+
 EICAR = warm_cache.EICAR_SHA256
 MB_URL = "https://mb-api.abuse.ch/api/v1/"
 CIRCL = r"https://hashlookup\.circl\.lu/lookup/sha256/.*"
@@ -74,9 +77,9 @@ def test_unknown_cipher_refused_and_default_ok(monkeypatch):
 
 
 # ---- warm_cache -------------------------------------------------------------------------------
-def make_service(monkeypatch, vt="vt-key"):
+def make_service(monkeypatch, vt=VT_KEY):
     monkeypatch.setenv("AEGIS_INTEL_OFFLINE", "false")
-    monkeypatch.setenv("AEGIS_MB_AUTH_KEY", "mb-key")
+    monkeypatch.setenv("AEGIS_MB_AUTH_KEY", MB_KEY)
     monkeypatch.setenv("AEGIS_VT_API_KEY", vt)
     get_settings.cache_clear()
 

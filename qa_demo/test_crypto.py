@@ -147,7 +147,7 @@ def test_vault_roundtrip_same_sha256_original_untouched_ciphertext_opaque(tmp_pa
     assert blob.startswith(b"AEGQ1") and sample.read_bytes()[:64] not in blob
     result = vault.restore(eid, tmp_path / "out")
     assert result["verified"] and hashlib.sha256(Path(result["restored_path"]).read_bytes()).hexdigest() == sha
-    assert Path(result["restored_path"]).name.endswith("evil_file.exe")  # sanitised name
+    assert Path(result["restored_path"]).name.endswith("evil_file.exe.quarantined")  # sanitised, never runnable
 
 
 def test_vault_wrong_passphrase_fails_cleanly(tmp_path, sample):
@@ -277,3 +277,21 @@ def test_avalanche_one_bit_changes_about_half_the_hash_bits():
     b = hashlib.sha256(b"AEGIS report 1").digest()  # differs in one input bit
     flipped = sum(bin(x ^ y).count("1") for x, y in zip(a, b, strict=True))
     assert 90 <= flipped <= 166  # ~128 of 256 expected
+
+
+def test_tamper_backup_survives_a_restart_and_a_second_tamper_is_refused(tmp_path):
+    from app.crypto.audit_chain import AlreadyTampered, AuditChain
+
+    db = tmp_path / "audit.db"
+    chain = AuditChain(db, "secret")
+    for i in range(4):
+        chain.append({"event_id": f"e{i}", "scan_id": "s", "tier": "CRITICAL"})
+    idx = chain.tamper()
+    assert idx and not chain.verify().valid
+    with pytest.raises(AlreadyTampered):
+        chain.tamper()
+    chain.close()
+    reopened = AuditChain(db, "secret")  # new process: the backup must still be there
+    assert reopened.is_tampered() and not reopened.verify().valid
+    assert reopened.undo_tamper() is True and reopened.verify().valid
+    assert reopened.undo_tamper() is False and not reopened.is_tampered()
