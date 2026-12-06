@@ -1,3 +1,4 @@
+import Hint from "./Hint";
 import { useEffect, useRef, useState } from "react";
 import type { FileScannedEvent } from "../types/telemetry";
 import { TIER_HEX } from "../lib/tier";
@@ -34,7 +35,10 @@ export default function EntropyChart({ files }: { files: FileScannedEvent[] }) {
   return (
     <section className="flex flex-col rounded-lg border border-line bg-card p-4">
       <div className="mb-2 flex shrink-0 items-baseline justify-between">
-        <h2 className="text-sm font-medium text-slate-200">Shannon entropy per file</h2>
+        <h2 className="text-sm font-medium text-slate-200">
+          Shannon entropy per file
+          <Hint text="Entropy measures how random a file's bytes look (0 to 8 bits per byte). Above 7.2 usually means packed, compressed or encrypted content, which malware often uses to hide." />
+        </h2>
         <span className="text-xs text-slate-500">threshold {THRESHOLD} bits/byte</span>
       </div>
       <div ref={box} className="relative min-h-[200px] flex-1">

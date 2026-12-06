@@ -263,6 +263,26 @@ class QuarantineEntry(BaseModel):
     original_deleted: bool
 
 
+class ExportedCopy(BaseModel):
+    name: str
+    path: str
+    size_bytes: int
+
+
+class ExportsResponse(BaseModel):
+    exports: dict[str, list[ExportedCopy]]  # vault entry id -> copies in data/restored/
+
+
+class AuditRecord(BaseModel):
+    seq: int
+    action: str  # SCAN, QUARANTINE, EXPORT or DELETE_ORIGINAL
+    tier: str | None
+    filename: str
+    target: str | None  # export destination for EXPORT records
+    timestamp: str
+    chain_hash: str
+
+
 class CourseMapResponse(BaseModel):
     rows: list[CourseRow]
 
@@ -281,5 +301,5 @@ CONTRACT_MODELS: list[type[BaseModel]] = [
     HealthResponse, SimulateResponse, ResetResponse, EjectResponse, IntelVerdict, FileEnrichedEvent,
     IntelLookupRequest, IntelLookupResponse, RecentMalware, AuditVerifyResult, TamperResponse,
     UndoTamperResponse, SignedReport, VerifyRequest, VerifyResult, QuarantineEntry,
-    RestoreResult, CourseRow, CourseMapResponse,
+    RestoreResult, ExportedCopy, ExportsResponse, AuditRecord, CourseRow, CourseMapResponse,
 ]

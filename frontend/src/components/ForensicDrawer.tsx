@@ -30,8 +30,11 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function QuarantineActions({ file, onChange }: { file: Row; onChange: () => void }) {
-  const [entry, setEntry] = useState<QuarantineEntry | null>(null);
+function QuarantineActions({ file, existing, onChange }: { file: Row; existing: QuarantineEntry | null; onChange: () => void }) {
+  // `existing` comes from the vault itself (matched by SHA-256), so the status survives closing
+  // the drawer, switching tabs, reloading and exporting. `local` holds the latest reply.
+  const [local, setEntry] = useState<QuarantineEntry | null>(null);
+  const entry = local ?? existing;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -92,7 +95,7 @@ function QuarantineActions({ file, onChange }: { file: Row; onChange: () => void
   );
 }
 
-export default function ForensicDrawer({ file, onClose, onVaultChange }: { file: Row; onClose: () => void; onVaultChange: () => void }) {
+export default function ForensicDrawer({ file, vaultEntry, onClose, onVaultChange }: { file: Row; vaultEntry: QuarantineEntry | null; onClose: () => void; onVaultChange: () => void }) {
   const [copied, setCopied] = useState(false);
   const closeBtn = useRef<HTMLButtonElement>(null);
 
@@ -204,7 +207,7 @@ export default function ForensicDrawer({ file, onClose, onVaultChange }: { file:
 
         <h3 className="mt-6 text-xs font-semibold uppercase tracking-wider text-slate-400">Actions</h3>
         <div className="mt-2 space-y-5">
-          <QuarantineActions file={file} onChange={onVaultChange} />
+          <QuarantineActions file={file} existing={vaultEntry} onChange={onVaultChange} />
           <div>
             <p className="mb-2 text-xs text-slate-400">Sign the report for this whole scan session:</p>
             <SignReport scanId={file.scan_id} />

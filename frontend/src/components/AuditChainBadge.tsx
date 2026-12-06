@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { tamper, undoTamper, verifyAudit } from "../api";
 import type { AuditVerifyResult } from "../types/telemetry";
+import AuditTrail from "./AuditTrail";
+import Hint from "./Hint";
 import { NOTICE_CLASS, toNotice, type Notice } from "../lib/notice";
 
 export function ChainChip({ audit }: { audit: AuditVerifyResult | null }) {
@@ -35,7 +37,10 @@ export default function AuditChainBadge({ audit, demoMode }: { audit: AuditVerif
   const broken = audit !== null && !audit.valid;
   return (
     <section className={`rounded-lg border p-4 ${broken ? "border-critical/60 bg-critical/5" : "border-line bg-card"}`}>
-      <h2 className="text-sm font-medium text-slate-200">Tamper-evident audit log</h2>
+      <h2 className="text-sm font-medium text-slate-200">
+        Tamper-evident audit log
+        <Hint text="Demo only: 'tamper' silently edits one stored record so you can watch the chain break at that record. 'Undo tampering' restores it. Tamper is one-way, so a second click does nothing until you undo." />
+      </h2>
       <p className="mt-1 text-xs text-slate-400">
         Every scan result is chained: hash = SHA-256(previous hash ‖ record), plus an HMAC. Editing
         any stored record breaks every later link.
@@ -66,6 +71,7 @@ export default function AuditChainBadge({ audit, demoMode }: { audit: AuditVerif
           </>
         )}
       </div>
+      <AuditTrail version={`${audit?.length ?? "-"}:${audit?.broken_at ?? "ok"}`} />
       {!demoMode && <p className="mt-2 text-[11px] text-slate-500">Tamper demo is off (AEGIS_DEMO_MODE=false).</p>}
       {notice && (
         <p className={`mt-2 text-xs ${NOTICE_CLASS[notice.tone]}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>

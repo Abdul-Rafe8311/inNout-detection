@@ -261,6 +261,16 @@ Read each file **once** in 64 KB chunks feeding the hasher and entropy accumulat
   - `POST /api/quarantine/{event_id}`, `GET /api/quarantine`, `POST /api/quarantine/{id}/restore`
 - CORS for `http://localhost:5173` and `http://127.0.0.1:5173`. Secrets only from `.env`; `.env` in `.gitignore`.
 
+> **As built (later changes to this spec).** `POST /api/demo/tamper` is one-way (second call 409)
+> and `POST /api/demo/tamper/undo` is the only way back; the backup is stored in the database.
+> Restore is presented as "Export copy & verify": it writes `data/restored/*.quarantined`,
+> never overwrites, keeps the vault entry, and quarantine, export and delete-original are each
+> chained into the audit log as `VAULT_ACTION` records. Also present: `POST /api/demo/reset`,
+> `POST /api/quarantine/{id}/delete-original`, `GET /api/course-map`, `GET /api/files/{path}`.
+> API keys are trimmed and format-checked at start-up (a malformed key disables that provider).
+> Offline intel mode makes no requests but reuses fresh cached answers. The Live tab shows the
+> current scan, with an "Include earlier scans" toggle. Read-only views: `GET /api/quarantine/exports` (copies in `data/restored/` per vault entry) and `GET /api/audit/records?scope=all|vault|scans&action=&limit=`. The suite has 157 tests. Quarantine is idempotent by SHA-256 (an existing entry is returned, 200).
+
 ### 7.4 M4 — SOC dashboard
 - Dark SOC theme: background `#0B0F19`, cards `#111827`, 1px slate borders; Safe `#10B981`, Suspicious `#F59E0B`, Critical `#EF4444`, live telemetry `#06B6D4`. Monospace for hashes. System fonts only (works offline on stage).
 - `useAegisSocket`: auto-reconnect with exponential backoff + jitter, reducer state, **batch incoming events per animation frame** so a fast scan doesn't freeze the UI, dedupe by `event_id`.

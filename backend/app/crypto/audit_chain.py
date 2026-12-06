@@ -131,6 +131,35 @@ class AuditChain:
             ).fetchall()
         return [{**json.loads(p), "chain_index": i, "chain_hash": h} for p, i, h in rows]
 
+    def records(
+        self, limit: int = 50, scope: str = "all", action: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Read-only view of the newest records, newest first.
+
+        ``scope``: ``all``, ``vault`` (vault actions) or ``scans`` (scanned files). ``action``
+        narrows vault records to one action (QUARANTINE, EXPORT, DELETE_ORIGINAL). Payloads are
+        shown as stored, so a tampered record shows its tampered content.
+        """
+        where, args = "", ()
+        if scope == "vault":
+            where, args = "WHERE scan_id = ?", ("vault",)
+        elif scope == "scans":
+            where, args = "WHERE scan_id != ?", ("vault",)
+        with self.lock:
+            rows = self._db.execute(
+                f"SELECT idx, payload, chain_hash FROM audit_log {where} ORDER BY idx DESC",  # noqa: S608 - fixed clauses, bound args
+                args,
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for idx, payload, chain_hash in rows:
+            data = json.loads(payload)
+            if action and data.get("action") != action:
+                continue
+            out.append({**data, "idx": idx, "chain_hash": chain_hash})
+            if len(out) >= limit:
+                break
+        return out
+
     def save_enrichment(self, file_event_id: str, scan_id: str, payload: str) -> None:
         with self.lock, self._db:
             self._db.execute(

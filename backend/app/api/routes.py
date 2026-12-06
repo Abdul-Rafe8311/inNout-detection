@@ -7,7 +7,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket
 from fastapi.responses import PlainTextResponse
@@ -22,10 +22,12 @@ from ..crypto.signer import sign_report, verify_report
 from ..engine import yara_scanner
 from ..engine.hasher import StreamDigest
 from .schemas import (
+    AuditRecord,
     AuditStatusEvent,
     AuditVerifyResult,
     CourseMapResponse,
     EjectResponse,
+    ExportsResponse,
     HealthResponse,
     IntelLookupRequest,
     IntelLookupResponse,
@@ -162,6 +164,34 @@ async def audit_verify(request: Request) -> AuditVerifyResult:
     )
     _publish_audit(request, result)
     return result
+
+
+def _shown_name(name: str, sha256: str | None) -> str:
+    """Filename as shown to a viewer: hidden (keeping the extension) in privacy mode."""
+    if not get_settings().redact_filenames:
+        return name
+    ext = name.rsplit(".", 1)[1] if "." in name else ""
+    return f"redacted-{(sha256 or 'nohash')[:8]}" + (f".{ext}" if ext else "")
+
+
+@router.get("/api/audit/records", response_model=list[AuditRecord])
+async def audit_records(
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    scope: Literal["all", "vault", "scans"] = "all",
+    action: Literal["QUARANTINE", "EXPORT", "DELETE_ORIGINAL"] | None = None,
+) -> list[AuditRecord]:
+    """Read-only audit trail, newest first. Never modifies or re-signs anything."""
+    rows = await asyncio.to_thread(request.app.state.audit.records, limit, scope, action)
+    return [
+        AuditRecord(
+            seq=r["idx"], action=r.get("action", "SCAN"), tier=r.get("tier"),
+            filename=_shown_name(str(r.get("filename", "")), r.get("sha256")),
+            target=r.get("exported_to"), timestamp=str(r.get("timestamp", "")),
+            chain_hash=r["chain_hash"],
+        )
+        for r in rows
+    ]
 
 
 @router.post("/api/demo/tamper", response_model=TamperResponse)
@@ -315,7 +345,10 @@ def _entry(raw: dict[str, Any]) -> QuarantineEntry:
 
 @router.post("/api/quarantine/{event_id}", response_model=QuarantineEntry)
 async def quarantine(request: Request, event_id: str) -> QuarantineEntry:
-    """Copy the flagged file into the AES-256-GCM vault. The original is NOT deleted."""
+    """Copy the flagged file into the AES-256-GCM vault. The original is NOT deleted.
+
+    Idempotent by SHA-256: if this content is already in the vault, that entry is returned
+    (200) instead of creating a duplicate or an error."""
     _check_event_id(event_id)
     vault = _vault(request)
     event = await asyncio.to_thread(request.app.state.audit.get_event, event_id)
@@ -323,6 +356,11 @@ async def quarantine(request: Request, event_id: str) -> QuarantineEntry:
         raise HTTPException(404, "Unknown file event")
     if not event["sha256"]:
         raise HTTPException(409, "File was only partially scanned (no hash): cannot quarantine")
+    # Idempotent per content: the same bytes (same SHA-256) are stored once, whichever scan
+    # event or file name they arrive under. The existing entry is returned, nothing is logged.
+    existing = await asyncio.to_thread(vault.find_by_sha256, event["sha256"])
+    if existing is not None:
+        return _entry(existing)
     drive = request.app.state.hub.drives.get(event["drive"])
     meta = {
         "filename": event["filename"], "original_path": event["file"], "sha256": event["sha256"],
@@ -341,6 +379,14 @@ async def quarantine(request: Request, event_id: str) -> QuarantineEntry:
 async def quarantine_list(request: Request) -> list[QuarantineEntry]:
     """Everything currently in the vault (metadata only)."""
     return [_entry(e) for e in await asyncio.to_thread(_vault(request).list)]
+
+
+@router.get("/api/quarantine/exports", response_model=ExportsResponse)
+async def quarantine_exports(request: Request) -> ExportsResponse:
+    """Read-only: the exported copies currently in data/restored/, per vault entry."""
+    vault = _vault(request)
+    found = await asyncio.to_thread(vault.list_exports, get_settings().data_dir / "restored")
+    return ExportsResponse(exports=found)
 
 
 @router.post("/api/quarantine/{entry_id}/restore", response_model=RestoreResult)

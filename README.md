@@ -80,10 +80,33 @@ shortly before a live demo to pre-fill the threat-intel cache. More Windows deta
 runbook.
 
 ```bash
-backend/.venv/bin/python -m pytest      # tests (intel is mocked: no real services or keys)
+backend/.venv/bin/python -m pytest      # 157 tests (intel is mocked: no real services or keys)
 (cd backend && .venv/bin/ruff check .)  # lint
 (cd frontend && npm run build)          # strict TypeScript build
 ```
+
+Windows Command Prompt equivalents:
+
+```bat
+backend\.venv\Scripts\python -m pytest
+cd backend && .venv\Scripts\ruff check . && cd ..
+cd frontend && npm run build && cd ..
+```
+
+Two tests are known to fail on some Windows machines for environment reasons (a `yara` rule
+compile error in `test_rtlo_exe_is_critical`, and `test_key_sizes_certificates_and_persistence`);
+they fail identically on a clean checkout. Everything else passes.
+
+### Good to know
+- **Live tab:** shows the current scan only. Tick *Include earlier scans* for the all-time view.
+- **Tamper demo (Integrity tab):** *tamper* is one-way (a second click returns 409) and *undo* is
+  the only way back. The original record is kept in the database, so undo still works after a
+  restart. Both need `AEGIS_DEMO_MODE=true` (403 otherwise).
+- **Vault:** quarantine copies, never moves. *Export copy & verify* writes `*.quarantined` to
+  `backend/data/restored/` (never overwriting an earlier export) and keeps the vault entry.
+  Quarantine, export and delete-original are each chained into the audit log. The Integrity
+  tab lists exported copies per item (with a *Copy path* button) and has a read-only, filterable
+  "Audit trail records" viewer.
 
 ## Documentation
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import Hint from "./Hint";
 import type { Stats } from "../types/telemetry";
 
 function useAnimatedNumber(target: number, ms = 400): number {
@@ -57,6 +58,7 @@ export default function ThreatCounters({ stats, allTime, auditLength, showAll, o
         <label className="flex cursor-pointer items-center gap-1.5 text-slate-400">
           <input type="checkbox" checked={showAll} onChange={(e) => onShowAll(e.target.checked)} />
           Include earlier scans
+          <Hint text="By default the Live tab shows only the scan you are looking at. Tick this to include every earlier scan since the server started. The audit log always keeps all of them." />
         </label>
       </div>
     </section>

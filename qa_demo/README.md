@@ -114,7 +114,7 @@ port, on purpose: the API only accepts requests from `localhost:5173`).
   by `event_id`. The Pydantic models and `telemetry.ts` are checked against each other by a
   test. Show the forensic drawer's reasons and MITRE links.
 * **M5 (QA, payloads, docs, GRC).** `generate_payloads.py` makes inert files with known
-  expected tiers; 130+ tests (intel mocked, tests never touch real services); the risk register,
+  expected tiers; 150+ tests (intel mocked, tests never touch real services); the risk register,
   threat model, privacy and crypto docs; `VIVA_QA.md`. Own the GRC story: NIST CSF 2.0 and
   ISO 27001 A.7.10 / A.8.7, and the list of known gaps.
 

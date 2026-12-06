@@ -288,7 +288,8 @@ def test_quarantine_restore_flow_keeps_original_and_protects_demo_drive(client, 
     entry = q.json()
     original = Path(event["file"])
     assert original.exists() and entry["sha256"] == event["sha256"] and entry["original_deleted"] is False
-    assert client.post(f"/api/quarantine/{eid}").status_code == 409  # already in the vault
+    again = client.post(f"/api/quarantine/{eid}")  # idempotent: same entry, not an error
+    assert again.status_code == 200 and again.json()["id"] == eid
     assert [e["id"] for e in client.get("/api/quarantine").json()] == [eid]
     restored = client.post(f"/api/quarantine/{eid}/restore").json()
     assert restored["verified"] and hashlib.sha256(Path(restored["restored_path"]).read_bytes()).hexdigest() == event["sha256"]
@@ -563,3 +564,52 @@ def test_unknown_origin_never_reaches_the_api_and_errors_carry_no_internals(clie
     assert r.status_code == 403 and r.json() == {"detail": "Cross-origin request refused"}
     err = client.post("/api/quarantine/not-an-id")
     assert err.status_code == 422 and "Traceback" not in err.text and "AEGIS_" not in err.text
+
+
+def test_quarantine_is_idempotent_by_content_across_rescans(client):
+    """A rescan gives the same file a new event_id; it must still map to the one vault entry."""
+    first = critical_event(run_scan(client))
+    entry = client.post(f"/api/quarantine/{first['event_id']}").json()
+    client.post("/api/demo/eject")
+    wait_for(lambda: not client.app.state.hub.drives)
+    second = next(e for e in file_events(run_scan(client)) if e["sha256"] == first["sha256"])
+    assert second["event_id"] != first["event_id"]
+    before = client.app.state.audit.length()
+    again = client.post(f"/api/quarantine/{second['event_id']}")
+    assert again.status_code == 200 and again.json()["id"] == entry["id"]
+    assert [e["id"] for e in client.get("/api/quarantine").json()] == [entry["id"]]
+    assert client.app.state.audit.length() == before  # nothing new to log
+
+
+def test_exports_listing_and_audit_records_are_read_only_views(client):
+    event = critical_event(run_scan(client))
+    eid = event["event_id"]
+    assert client.get("/api/quarantine/exports").json() == {"exports": {}}  # nothing exported
+    client.post(f"/api/quarantine/{eid}")
+    p1 = client.post(f"/api/quarantine/{eid}/restore").json()["restored_path"]
+    p2 = client.post(f"/api/quarantine/{eid}/restore").json()["restored_path"]
+    listed = client.get("/api/quarantine/exports").json()["exports"]
+    assert set(listed) == {eid} and {c["path"] for c in listed[eid]} == {p1, p2}
+    assert all(c["name"].startswith(eid[:8] + "_") and c["name"].count(".quarantined") == 1
+               for c in listed[eid]) and all(c["size_bytes"] > 0 for c in listed[eid])
+
+    audit = client.app.state.audit
+    length, verdict = audit.length(), audit.verify()
+    vault_rows = client.get("/api/audit/records?scope=vault").json()
+    assert [r["action"] for r in vault_rows] == ["EXPORT", "EXPORT", "QUARANTINE"]  # newest first
+    assert vault_rows[0]["target"] == p2 and vault_rows[0]["filename"] == event["filename"]
+    assert [r["action"] for r in client.get("/api/audit/records?action=QUARANTINE").json()] == ["QUARANTINE"]
+    scans = client.get("/api/audit/records?scope=scans&limit=5").json()
+    assert len(scans) == 5 and {r["action"] for r in scans} == {"SCAN"}
+    assert scans[0]["seq"] == N and all(len(r["chain_hash"]) == 64 for r in scans)
+    assert len(client.get("/api/audit/records").json()) == 15  # 12 scans + 3 vault, default limit 50
+    assert client.get("/api/audit/records?limit=0").status_code == 422
+    assert client.get("/api/audit/records?action=DROP").status_code == 422
+    assert audit.length() == length and audit.verify() == verdict  # reading changes nothing
+
+
+def test_audit_records_hide_names_in_privacy_mode(drive, monkeypatch):
+    with app_client(drive, monkeypatch, AEGIS_REDACT_FILENAMES="true") as c:
+        run_scan(c)
+        names = {r["filename"] for r in c.get("/api/audit/records?scope=scans").json()}
+        assert names and all(n.startswith("redacted-") for n in names)

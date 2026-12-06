@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getHealth, verifyAudit } from "./api";
+import { getHealth, quarantineList, verifyAudit } from "./api";
 import AboutPanel from "./components/AboutPanel";
 import AuditChainBadge from "./components/AuditChainBadge";
 import EntropyChart from "./components/EntropyChart";
@@ -13,6 +13,7 @@ import ThreatLogTable from "./components/ThreatLogTable";
 import VaultPanel from "./components/VaultPanel";
 import { useAegisSocket } from "./hooks/useAegisSocket";
 import { sessionFiles, tally } from "./lib/session";
+import type { QuarantineEntry } from "./types/telemetry";
 
 type Tab = "live" | "intel" | "integrity" | "about";
 const TABS: { id: Tab; label: string }[] = [
@@ -29,6 +30,14 @@ export default function App() {
   const [vaultKey, setVaultKey] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
+  const [vaultEntries, setVaultEntries] = useState<QuarantineEntry[]>([]);
+
+  // What the vault already holds, so a file's status is right after any tab switch or reload.
+  useEffect(() => {
+    if (!state.connected) return;
+    quarantineList().then(setVaultEntries).catch(() => setVaultEntries([])); // 503 = no passphrase
+  }, [state.connected, vaultKey]);
+  const vaultBySha = useMemo(() => new Map(vaultEntries.map((e) => [e.sha256, e])), [vaultEntries]);
 
   // Demo-only controls (simulate, reset, tamper) exist only when the backend allows them.
   useEffect(() => {
@@ -92,7 +101,7 @@ export default function App() {
               <RiskMatrix files={liveFiles} />
               <ScanQueueFeed lines={state.feed} />
             </div>
-            <ThreatLogTable files={liveFiles} onVaultChange={() => setVaultKey((k) => k + 1)} />
+            <ThreatLogTable files={liveFiles} vaultBySha={vaultBySha} onVaultChange={() => setVaultKey((k) => k + 1)} />
           </>
         )}
         {tab === "intel" && <IntelPanel />}

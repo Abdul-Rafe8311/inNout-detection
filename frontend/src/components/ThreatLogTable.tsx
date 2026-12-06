@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Row } from "../hooks/useAegisSocket";
-import type { Tier } from "../types/telemetry";
+import type { QuarantineEntry, Tier } from "../types/telemetry";
 import { clock, TIER_BADGE } from "../lib/tier";
 import ForensicDrawer from "./ForensicDrawer";
 
@@ -8,7 +8,7 @@ type Filter = "ALL" | Tier;
 const FILTERS: Filter[] = ["ALL", "CRITICAL", "SUSPICIOUS", "SAFE"];
 const MAX_ROWS = 300;
 
-export default function ThreatLogTable({ files, onVaultChange }: { files: Row[]; onVaultChange: () => void }) {
+export default function ThreatLogTable({ files, vaultBySha, onVaultChange }: { files: Row[]; vaultBySha: Map<string, QuarantineEntry>; onVaultChange: () => void }) {
   const [filter, setFilter] = useState<Filter>("ALL");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -92,7 +92,7 @@ export default function ThreatLogTable({ files, onVaultChange }: { files: Row[];
           </tbody>
         </table>
       </div>
-      {selected && <ForensicDrawer file={selected} onClose={() => setSelectedId(null)} onVaultChange={onVaultChange} />}
+      {selected && <ForensicDrawer file={selected} vaultEntry={selected.sha256 ? vaultBySha.get(selected.sha256) ?? null : null} onClose={() => setSelectedId(null)} onVaultChange={onVaultChange} />}
     </section>
   );
 }

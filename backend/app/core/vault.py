@@ -116,6 +116,36 @@ class Vault:
         self._paths(entry_id)[1].write_text(json.dumps(entry, indent=2))
         return entry
 
+    def list_exports(self, dest_dir: Path) -> dict[str, list[dict[str, Any]]]:
+        """Read-only: exported copies in ``dest_dir`` per vault entry id (matched on the
+        ``<id[:8]>_`` filename prefix). Never reads file contents or touches the vault."""
+        if not dest_dir.is_dir():
+            return {}
+        by_prefix: dict[str, list[str]] = {}
+        for entry in self.list():
+            by_prefix.setdefault(str(entry.get("id", ""))[:8], []).append(entry["id"])
+        out: dict[str, list[dict[str, Any]]] = {}
+        for path in sorted(dest_dir.iterdir()):
+            prefix, sep, _ = path.name.partition("_")
+            if not sep or prefix not in by_prefix or EXPORT_SUFFIX not in path.name:
+                continue
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            for entry_id in by_prefix[prefix]:
+                out.setdefault(entry_id, []).append(
+                    {"name": path.name, "path": str(path), "size_bytes": size}
+                )
+        return out
+
+    def find_by_sha256(self, sha256: str) -> dict[str, Any] | None:
+        """The vault entry holding this exact content, if any (newest first)."""
+        for entry in self.list():
+            if entry.get("sha256") == sha256:
+                return entry
+        return None
+
     def list(self) -> list[dict[str, Any]]:
         if not self.directory.is_dir():
             return []

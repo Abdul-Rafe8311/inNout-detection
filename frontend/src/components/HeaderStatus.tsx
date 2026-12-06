@@ -84,6 +84,7 @@ export default function HeaderStatus({ connected, demoMode, drives, audit }: Pro
           )}
           {demoMode && (
           <button type="button" disabled={busy || scanning || !connected}
+            title="Scans the 12 inert demo files as a virtual drive Z:\ (no real USB needed). The same code path as a real stick."
             onClick={() => run(simulate)}
             className="rounded-md border border-live/50 bg-live/10 px-3 py-1.5 text-sm text-live hover:bg-live/20 disabled:cursor-not-allowed disabled:opacity-40">
             {scanning ? "Scanning…" : "Simulate USB"}
