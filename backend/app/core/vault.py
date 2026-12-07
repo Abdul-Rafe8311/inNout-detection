@@ -33,6 +33,13 @@ class VaultError(Exception):
     """Clean, user-presentable vault failure (never leaks key material)."""
 
 
+class VaultNotFound(VaultError):
+    """No such entry (or its metadata is unreadable)."""
+
+
+EXPORT_SUFFIX = ".quarantined"  # exports never keep a runnable extension
+
+
 def _derive(passphrase: str, salt: bytes) -> bytes:
     return Scrypt(salt=salt, length=32, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P).derive(
         passphrase.encode()
@@ -102,12 +109,42 @@ class Vault:
         try:
             return json.loads(meta_path.read_text())
         except (OSError, ValueError) as exc:
-            raise VaultError("not found in the vault") from exc
+            raise VaultNotFound("not found in the vault") from exc
 
     def update(self, entry_id: str, **changes: Any) -> dict[str, Any]:
         entry = {**self.get(entry_id), **changes}
         self._paths(entry_id)[1].write_text(json.dumps(entry, indent=2))
         return entry
+
+    def list_exports(self, dest_dir: Path) -> dict[str, list[dict[str, Any]]]:
+        """Read-only: exported copies in ``dest_dir`` per vault entry id (matched on the
+        ``<id[:8]>_`` filename prefix). Never reads file contents or touches the vault."""
+        if not dest_dir.is_dir():
+            return {}
+        by_prefix: dict[str, list[str]] = {}
+        for entry in self.list():
+            by_prefix.setdefault(str(entry.get("id", ""))[:8], []).append(entry["id"])
+        out: dict[str, list[dict[str, Any]]] = {}
+        for path in sorted(dest_dir.iterdir()):
+            prefix, sep, _ = path.name.partition("_")
+            if not sep or prefix not in by_prefix or EXPORT_SUFFIX not in path.name:
+                continue
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            for entry_id in by_prefix[prefix]:
+                out.setdefault(entry_id, []).append(
+                    {"name": path.name, "path": str(path), "size_bytes": size}
+                )
+        return out
+
+    def find_by_sha256(self, sha256: str) -> dict[str, Any] | None:
+        """The vault entry holding this exact content, if any (newest first)."""
+        for entry in self.list():
+            if entry.get("sha256") == sha256:
+                return entry
+        return None
 
     def list(self) -> list[dict[str, Any]]:
         if not self.directory.is_dir():
@@ -148,8 +185,21 @@ class Vault:
         dest_dir.mkdir(parents=True, exist_ok=True)
         base = os.path.basename(str(entry.get("filename", "file")))
         safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", base)
-        out = dest_dir / f"{entry_id[:8]}_{safe_name}"
-        out.write_bytes(plaintext)
+        out = _write_new(dest_dir, f"{entry_id[:8]}_{safe_name}{EXPORT_SUFFIX}", plaintext)
         return {
             "id": entry_id, "restored_path": str(out), "sha256": entry["sha256"], "verified": True,
         }
+
+
+def _write_new(directory: Path, name: str, data: bytes) -> Path:
+    """Write ``data`` to a file that does not exist yet: repeats get ``-2``, ``-3`` ... and an
+    earlier export is never overwritten."""
+    for n in range(1, 1000):
+        candidate = directory / (name if n == 1 else f"{name}-{n}")
+        try:
+            with open(candidate, "xb") as fh:
+                fh.write(data)
+        except FileExistsError:
+            continue
+        return candidate
+    raise VaultError("too many exports of this file: clear data/restored/")

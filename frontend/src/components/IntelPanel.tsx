@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getHealth, lookupHash, recentMalware } from "../api";
 import type { HealthResponse, IntelLookupResponse, RecentMalware } from "../types/telemetry";
+import Hint from "./Hint";
 import VerdictList from "./VerdictList";
 
 const EICAR = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
@@ -56,12 +57,15 @@ export default function IntelPanel() {
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="rounded-lg border border-line bg-card p-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium text-slate-200">Hash lookup</h2>
+          <h2 className="text-sm font-medium text-slate-200">
+            Hash lookup
+            <Hint text="Only the SHA-256 hash of a file is ever sent to a threat-intel service. File contents and names stay on this machine. Offline, the local IOC list and any still-fresh cached answers are used instead." />
+          </h2>
           <span className={`font-mono text-xs ${networkOnline ? "text-live" : "text-suspicious"}`}>
             {health ? (networkOnline ? "Intel: online" : "Intel: offline") : "Intel: …"}
           </span>
         </div>
-        <p className="mt-1 text-xs text-slate-400">Only the hash is sent. File contents and names never leave this machine.</p>
+        <p className="mt-1 text-xs text-slate-400">Only the hash is sent. File contents and names never leave this machine. If Intel shows offline, the local IOC list and cached answers still work.</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {providers.map((p) => (
             <span key={p} className="rounded border border-line px-1.5 py-0.5 text-[11px] text-slate-300">{PROVIDER_LABEL[p] ?? p}</span>

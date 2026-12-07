@@ -3,6 +3,7 @@ import { deleteOriginal, quarantine } from "../api";
 import type { Row } from "../hooks/useAegisSocket";
 import type { QuarantineEntry } from "../types/telemetry";
 import { clock, formatBytes, TIER_BADGE } from "../lib/tier";
+import { NOTICE_CLASS, toNotice, type Notice } from "../lib/notice";
 import SignReport from "./SignReport";
 import VerdictList from "./VerdictList";
 
@@ -29,20 +30,23 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function QuarantineActions({ file, onChange }: { file: Row; onChange: () => void }) {
-  const [entry, setEntry] = useState<QuarantineEntry | null>(null);
+function QuarantineActions({ file, existing, onChange }: { file: Row; existing: QuarantineEntry | null; onChange: () => void }) {
+  // `existing` comes from the vault itself (matched by SHA-256), so the status survives closing
+  // the drawer, switching tabs, reloading and exporting. `local` holds the latest reply.
+  const [local, setEntry] = useState<QuarantineEntry | null>(null);
+  const entry = local ?? existing;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
-    setError(null);
+    setNotice(null);
     try {
       await fn();
       onChange();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
+      setNotice(toNotice(e)); // "already quarantined" is a 409: shown as information, not red
     } finally {
       setBusy(false);
     }
@@ -82,12 +86,16 @@ function QuarantineActions({ file, onChange }: { file: Row; onChange: () => void
           {simulated && !entry.original_deleted && <p className="mt-1 text-[11px] text-slate-500">Deleting is disabled for the simulated demo drive.</p>}
         </div>
       )}
-      {error && <p className="text-xs text-critical" role="alert">{error}</p>}
+      {notice && (
+        <p className={`text-xs ${NOTICE_CLASS[notice.tone]}`} role={notice.tone === "error" ? "alert" : "status"}>
+          {notice.tone === "info" ? "ℹ " : ""}{notice.text}
+        </p>
+      )}
     </div>
   );
 }
 
-export default function ForensicDrawer({ file, onClose, onVaultChange }: { file: Row; onClose: () => void; onVaultChange: () => void }) {
+export default function ForensicDrawer({ file, vaultEntry, onClose, onVaultChange }: { file: Row; vaultEntry: QuarantineEntry | null; onClose: () => void; onVaultChange: () => void }) {
   const [copied, setCopied] = useState(false);
   const closeBtn = useRef<HTMLButtonElement>(null);
 
@@ -199,7 +207,7 @@ export default function ForensicDrawer({ file, onClose, onVaultChange }: { file:
 
         <h3 className="mt-6 text-xs font-semibold uppercase tracking-wider text-slate-400">Actions</h3>
         <div className="mt-2 space-y-5">
-          <QuarantineActions file={file} onChange={onVaultChange} />
+          <QuarantineActions file={file} existing={vaultEntry} onChange={onVaultChange} />
           <div>
             <p className="mb-2 text-xs text-slate-400">Sign the report for this whole scan session:</p>
             <SignReport scanId={file.scan_id} />

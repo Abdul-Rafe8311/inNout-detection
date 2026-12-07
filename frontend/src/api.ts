@@ -1,7 +1,9 @@
 import type {
+  AuditRecord,
   AuditVerifyResult,
   CourseMapResponse,
   EjectResponse,
+  ExportsResponse,
   HealthResponse,
   IntelLookupResponse,
   QuarantineEntry,
@@ -15,6 +17,16 @@ import type {
   UndoTamperResponse,
   VerifyResult,
 } from "./types/telemetry";
+
+/** An API failure with its HTTP status, so the UI can tell a conflict from a real error. */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
 
 async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -31,7 +43,7 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
     } catch {
       /* non-JSON error body: keep the status text */
     }
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
   return (await res.json()) as T;
 }
@@ -48,6 +60,9 @@ export const lookupHash = (hash: string) =>
   request<IntelLookupResponse>("POST", "/api/intel/lookup", { hash });
 export const recentMalware = () => request<RecentMalware[]>("GET", "/api/intel/recent?limit=15");
 
+export type AuditScope = "all" | "vault" | "scans";
+export const auditRecords = (scope: AuditScope, limit = 50) =>
+  request<AuditRecord[]>("GET", `/api/audit/records?scope=${scope}&limit=${limit}`);
 export const verifyAudit = () => request<AuditVerifyResult>("GET", "/api/audit/verify");
 export const tamper = () => request<TamperResponse>("POST", "/api/demo/tamper");
 export const undoTamper = () => request<UndoTamperResponse>("POST", "/api/demo/tamper/undo");
@@ -67,6 +82,7 @@ export const quarantine = (eventId: string) =>
 export const quarantineList = () => request<QuarantineEntry[]>("GET", "/api/quarantine");
 export const restoreQuarantined = (id: string) =>
   request<RestoreResult>("POST", `/api/quarantine/${id}/restore`);
+export const quarantineExports = () => request<ExportsResponse>("GET", "/api/quarantine/exports");
 export const deleteOriginal = (id: string) =>
   request<QuarantineEntry>("POST", `/api/quarantine/${id}/delete-original`);
 

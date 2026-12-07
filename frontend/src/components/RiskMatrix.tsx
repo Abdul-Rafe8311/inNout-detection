@@ -1,3 +1,4 @@
+import Hint from "./Hint";
 import type { Row } from "../hooks/useAegisSocket";
 
 // Risk = likelihood x impact (Weeks 11-13). Cell colour follows the score band.
@@ -19,7 +20,10 @@ export default function RiskMatrix({ files }: { files: Row[] }) {
   return (
     <section className="rounded-lg border border-line bg-card p-4">
       <div className="mb-2 flex items-baseline justify-between">
-        <h2 className="text-sm font-medium text-slate-200">Risk matrix</h2>
+        <h2 className="text-sm font-medium text-slate-200">
+          Risk matrix
+          <Hint text="Each file is placed by likelihood (1-5, how sure we are it is bad) and impact (1-5, how much damage it could do). Risk score = likelihood x impact, up to 25." />
+        </h2>
         <span className="text-xs text-slate-500">likelihood × impact</span>
       </div>
       <div className="grid grid-cols-[1.25rem_repeat(5,minmax(0,1fr))] gap-1" role="table" aria-label="5 by 5 risk matrix">

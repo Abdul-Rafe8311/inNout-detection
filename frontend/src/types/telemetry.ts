@@ -308,6 +308,26 @@ export interface RestoreResult {
   verified: boolean;
 }
 
+export interface ExportedCopy {
+  name: string;
+  path: string;
+  size_bytes: number;
+}
+
+export interface ExportsResponse {
+  exports: Record<string, ExportedCopy[]>;
+}
+
+export interface AuditRecord {
+  seq: number;
+  action: string;
+  tier: string | null;
+  filename: string;
+  target: string | null;
+  timestamp: string;
+  chain_hash: string;
+}
+
 export type SigAlgorithm = "rsa-pss" | "dsa" | "ed25519";
 
 export interface CourseRow {

@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
-import { eject, getHealth, resetStats, SIM_DRIVE, simulate, verifyAudit } from "../api";
+import { useState } from "react";
+import { eject, resetStats, SIM_DRIVE, simulate, verifyAudit } from "../api";
 import type { AuditVerifyResult, DriveState } from "../types/telemetry";
 import { ChainChip } from "./AuditChainBadge";
 import { formatBytes } from "../lib/tier";
+import { NOTICE_CLASS, toNotice, type Notice } from "../lib/notice";
 
 interface Props {
   connected: boolean;
+  demoMode: boolean;
   drives: DriveState[];
   audit: AuditVerifyResult | null;
 }
@@ -35,26 +37,19 @@ function DrivePill({ d }: { d: DriveState }) {
   );
 }
 
-export default function HeaderStatus({ connected, drives, audit }: Props) {
+export default function HeaderStatus({ connected, demoMode, drives, audit }: Props) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [demoMode, setDemoMode] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const simDrive = drives.find((d) => d.drive === SIM_DRIVE);
   const scanning = simDrive?.scanning ?? false;
 
-  // Demo-only controls appear only when the backend runs with AEGIS_DEMO_MODE.
-  useEffect(() => {
-    if (!connected) return;
-    getHealth().then((h) => setDemoMode(h.demo_mode)).catch(() => setDemoMode(false));
-  }, [connected]);
-
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
-    setError(null);
+    setNotice(null);
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
+      setNotice(toNotice(e)); // 409 (e.g. already scanning) is information, not a failure
     } finally {
       setBusy(false);
     }
@@ -83,17 +78,25 @@ export default function HeaderStatus({ connected, drives, audit }: Props) {
 
         <div className="flex items-center gap-3">
           <ChainChip audit={audit} />
-          {error && <span className="max-w-64 text-xs text-critical" role="alert">{error}</span>}
+          {notice && (
+            <span className={`max-w-64 text-xs ${NOTICE_CLASS[notice.tone]}`}
+              role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</span>
+          )}
+          {demoMode && (
           <button type="button" disabled={busy || scanning || !connected}
+            title="Scans the 12 inert demo files as a virtual drive Z:\ (no real USB needed). The same code path as a real stick."
             onClick={() => run(simulate)}
             className="rounded-md border border-live/50 bg-live/10 px-3 py-1.5 text-sm text-live hover:bg-live/20 disabled:cursor-not-allowed disabled:opacity-40">
-            Simulate USB
+            {scanning ? "Scanning…" : "Simulate USB"}
           </button>
+          )}
+          {demoMode && (
           <button type="button" disabled={busy || !simDrive || !connected}
             onClick={() => run(eject)}
             className="rounded-md border border-line px-3 py-1.5 text-sm text-slate-300 hover:bg-line/60 disabled:cursor-not-allowed disabled:opacity-40">
             Eject
           </button>
+          )}
           {demoMode && (
             <button type="button" disabled={busy || scanning || !connected}
               title="Demo only: clears counters, history and the risk matrix (the audit chain is kept)"

@@ -4,25 +4,30 @@ from __future__ import annotations
 
 import asyncio
 import re
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket
 from fastapi.responses import PlainTextResponse
 
-from ..config import get_settings
+from ..config import CHUNK_SIZE, get_settings
 from ..core.usb_monitor import DriveInfo
-from ..core.vault import Vault, VaultError
+from ..core.vault import Vault, VaultError, VaultNotFound
 from ..course_map import ROWS, read_public_file
+from ..crypto.audit_chain import AlreadyTampered
 from ..crypto.keystore import ALGORITHMS, STATION_NAME
 from ..crypto.signer import sign_report, verify_report
 from ..engine import yara_scanner
+from ..engine.hasher import StreamDigest
 from .schemas import (
+    AuditRecord,
     AuditStatusEvent,
     AuditVerifyResult,
     CourseMapResponse,
     EjectResponse,
+    ExportsResponse,
     HealthResponse,
     IntelLookupRequest,
     IntelLookupResponse,
@@ -42,12 +47,28 @@ from .ws_manager import serve_client
 
 router = APIRouter()
 SIM_DRIVE = "Z:\\"
+VAULT_SCAN_ID = "vault"  # reserved scan_id for chained vault-action records
 _EVENT_ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 def _require_demo() -> None:
     if not get_settings().demo_mode:
         raise HTTPException(403, "Demo endpoints are disabled (AEGIS_DEMO_MODE=false)")
+
+
+def _log_vault_action(request: Request, action: str, entry: dict[str, Any], **extra: Any) -> None:
+    """Chain one vault action (quarantine / export / delete-original) into the audit log.
+
+    Blocking SQLite work: call it through ``asyncio.to_thread``. The record carries no file
+    bytes, only ids, the name already shown in the UI, and the SHA-256.
+    """
+    request.app.state.audit.append({
+        "event_id": uuid.uuid4().hex, "scan_id": VAULT_SCAN_ID, "type": "VAULT_ACTION",
+        "action": action, "entry_id": entry["id"], "filename": entry["filename"],
+        "sha256": entry["sha256"], "tier": entry["tier"],
+        "timestamp": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        **extra,
+    })
 
 
 def _check_event_id(event_id: str) -> str:
@@ -84,7 +105,12 @@ async def history(request: Request, limit: int = Query(500, ge=1, le=500)) -> li
 # ---- demo -----------------------------------------------------------------------------------
 @router.post("/api/demo/simulate", response_model=SimulateResponse)
 async def simulate(request: Request) -> SimulateResponse:
-    """Scan the demo folder as virtual drive Z:\\ (no real USB needed)."""
+    """Scan the demo folder as virtual drive Z:\\ (no real USB needed).
+
+    409 while a scan of this drive is still running. The check and the start happen with no
+    ``await`` in between, so two rapid clicks cannot both pass: the event loop runs this
+    handler to completion before it starts the next request.
+    """
     _require_demo()
     root = get_settings().demo_drive_path
     if not root.is_dir():
@@ -140,12 +166,43 @@ async def audit_verify(request: Request) -> AuditVerifyResult:
     return result
 
 
+def _shown_name(name: str, sha256: str | None) -> str:
+    """Filename as shown to a viewer: hidden (keeping the extension) in privacy mode."""
+    if not get_settings().redact_filenames:
+        return name
+    ext = name.rsplit(".", 1)[1] if "." in name else ""
+    return f"redacted-{(sha256 or 'nohash')[:8]}" + (f".{ext}" if ext else "")
+
+
+@router.get("/api/audit/records", response_model=list[AuditRecord])
+async def audit_records(
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    scope: Literal["all", "vault", "scans"] = "all",
+    action: Literal["QUARANTINE", "EXPORT", "DELETE_ORIGINAL"] | None = None,
+) -> list[AuditRecord]:
+    """Read-only audit trail, newest first. Never modifies or re-signs anything."""
+    rows = await asyncio.to_thread(request.app.state.audit.records, limit, scope, action)
+    return [
+        AuditRecord(
+            seq=r["idx"], action=r.get("action", "SCAN"), tier=r.get("tier"),
+            filename=_shown_name(str(r.get("filename", "")), r.get("sha256")),
+            target=r.get("exported_to"), timestamp=str(r.get("timestamp", "")),
+            chain_hash=r["chain_hash"],
+        )
+        for r in rows
+    ]
+
+
 @router.post("/api/demo/tamper", response_model=TamperResponse)
 async def tamper(request: Request) -> TamperResponse:
     """DEMO ONLY: silently edit one stored audit record, then re-verify so the badge flips."""
     _require_demo()
     audit = request.app.state.audit
-    idx = await asyncio.to_thread(audit.tamper)
+    try:
+        idx = await asyncio.to_thread(audit.tamper)
+    except AlreadyTampered as exc:
+        raise HTTPException(409, str(exc)) from exc
     if idx is None:
         raise HTTPException(409, "Nothing to tamper with yet: run a scan first")
     await audit_verify(request)
@@ -157,6 +214,8 @@ async def undo_tamper(request: Request) -> UndoTamperResponse:
     """DEMO ONLY: put the edited record back so the chain verifies again."""
     _require_demo()
     restored = await asyncio.to_thread(request.app.state.audit.undo_tamper)
+    if not restored:
+        raise HTTPException(409, "Nothing to undo: the audit log has not been tampered with")
     await audit_verify(request)
     return UndoTamperResponse(restored=restored)
 
@@ -185,7 +244,7 @@ async def intel_recent(
 # ---- signed reports -------------------------------------------------------------------------
 def _build_report(request: Request, scan_id: str) -> dict[str, Any] | None:
     audit = request.app.state.audit
-    events = audit.events_for_scan(scan_id)
+    events = [e for e in audit.events_for_scan(scan_id) if e.get("type") == "FILE_SCANNED"]
     if not events:
         return None
     enriched = audit.enrichments_for_scan(scan_id)
@@ -286,7 +345,10 @@ def _entry(raw: dict[str, Any]) -> QuarantineEntry:
 
 @router.post("/api/quarantine/{event_id}", response_model=QuarantineEntry)
 async def quarantine(request: Request, event_id: str) -> QuarantineEntry:
-    """Copy the flagged file into the AES-256-GCM vault. The original is NOT deleted."""
+    """Copy the flagged file into the AES-256-GCM vault. The original is NOT deleted.
+
+    Idempotent by SHA-256: if this content is already in the vault, that entry is returned
+    (200) instead of creating a duplicate or an error."""
     _check_event_id(event_id)
     vault = _vault(request)
     event = await asyncio.to_thread(request.app.state.audit.get_event, event_id)
@@ -294,6 +356,11 @@ async def quarantine(request: Request, event_id: str) -> QuarantineEntry:
         raise HTTPException(404, "Unknown file event")
     if not event["sha256"]:
         raise HTTPException(409, "File was only partially scanned (no hash): cannot quarantine")
+    # Idempotent per content: the same bytes (same SHA-256) are stored once, whichever scan
+    # event or file name they arrive under. The existing entry is returned, nothing is logged.
+    existing = await asyncio.to_thread(vault.find_by_sha256, event["sha256"])
+    if existing is not None:
+        return _entry(existing)
     drive = request.app.state.hub.drives.get(event["drive"])
     meta = {
         "filename": event["filename"], "original_path": event["file"], "sha256": event["sha256"],
@@ -304,6 +371,7 @@ async def quarantine(request: Request, event_id: str) -> QuarantineEntry:
         entry = await asyncio.to_thread(vault.quarantine, Path(event["file"]), event_id, meta)
     except VaultError as exc:
         raise HTTPException(409, str(exc)) from exc
+    await asyncio.to_thread(_log_vault_action, request, "QUARANTINE", entry)
     return _entry(entry)
 
 
@@ -313,17 +381,34 @@ async def quarantine_list(request: Request) -> list[QuarantineEntry]:
     return [_entry(e) for e in await asyncio.to_thread(_vault(request).list)]
 
 
+@router.get("/api/quarantine/exports", response_model=ExportsResponse)
+async def quarantine_exports(request: Request) -> ExportsResponse:
+    """Read-only: the exported copies currently in data/restored/, per vault entry."""
+    vault = _vault(request)
+    found = await asyncio.to_thread(vault.list_exports, get_settings().data_dir / "restored")
+    return ExportsResponse(exports=found)
+
+
 @router.post("/api/quarantine/{entry_id}/restore", response_model=RestoreResult)
 async def quarantine_restore(request: Request, entry_id: str) -> RestoreResult:
-    """Decrypt into data/restored/ and re-check the SHA-256 (integrity + confidentiality)."""
+    """Export a decrypted copy to data/restored/ (``.quarantined`` suffix) and re-check SHA-256.
+
+    Non-destructive: the vault entry stays. Every export is chained into the audit log.
+    """
     _check_event_id(entry_id)
     vault = _vault(request)
     try:
         result = await asyncio.to_thread(
             vault.restore, entry_id, get_settings().data_dir / "restored"
         )
+        entry = await asyncio.to_thread(vault.get, entry_id)
+    except VaultNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
     except VaultError as exc:
         raise HTTPException(400, str(exc)) from exc
+    await asyncio.to_thread(
+        _log_vault_action, request, "EXPORT", entry, exported_to=result["restored_path"]
+    )
     return RestoreResult(**result)
 
 
@@ -333,23 +418,40 @@ async def quarantine_delete_original(request: Request, entry_id: str) -> Quarant
     _check_event_id(entry_id)
     vault = _vault(request)
     try:
-        entry = vault.get(entry_id)
+        entry = await asyncio.to_thread(vault.get, entry_id)
     except VaultError as exc:
         raise HTTPException(404, str(exc)) from exc
     if entry["simulated"]:
         raise HTTPException(403, "The simulated demo drive is protected: nothing is deleted")
-    original = Path(entry["original_path"])
     try:
-        import hashlib
-
-        if hashlib.sha256(original.read_bytes()).hexdigest() != entry["sha256"]:
-            raise HTTPException(409, "File on the drive changed since quarantine: not deleting")
-        original.unlink()
-    except FileNotFoundError:
-        pass  # already gone: just record it
+        await asyncio.to_thread(
+            _delete_if_unchanged, Path(entry["original_path"]), entry["sha256"]
+        )
+    except _Changed as exc:
+        raise HTTPException(409, "File changed since quarantine: not deleting") from exc
     except OSError as exc:
         raise HTTPException(500, f"Could not delete the original ({type(exc).__name__})") from exc
-    return _entry(vault.update(entry_id, original_deleted=True))
+    updated = await asyncio.to_thread(vault.update, entry_id, original_deleted=True)
+    await asyncio.to_thread(_log_vault_action, request, "DELETE_ORIGINAL", updated)
+    return _entry(updated)
+
+
+class _Changed(Exception):
+    """The file on the drive no longer matches the quarantined hash."""
+
+
+def _delete_if_unchanged(path: Path, sha256: str) -> None:
+    """Hash in 64 KB chunks, then unlink only if it still matches. Missing file: no-op."""
+    digest = StreamDigest()
+    try:
+        with open(path, "rb") as fh:
+            while chunk := fh.read(CHUNK_SIZE):
+                digest.update(chunk)
+    except FileNotFoundError:
+        return  # already gone
+    if digest.sha256 != sha256:
+        raise _Changed
+    path.unlink()
 
 
 # ---- about tab ------------------------------------------------------------------------------

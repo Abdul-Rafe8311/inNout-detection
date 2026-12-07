@@ -352,7 +352,14 @@ fresh-clone click-through.
 **Week 6** · **Status: Implemented** · Evidence: `test_tamper_breaks_chain_live_over_websocket_then_undo_repairs`,
 `test_tamper_reports_the_broken_index_and_undo_repairs`, `test_tamper_needs_data_and_demo_mode`.
 - `POST /api/demo/tamper` edits one stored record; `AUDIT_STATUS` turns the badge to
-  "BROKEN at #n" in every client; undo restores. Both require demo mode.
+  "BROKEN at #n" in every client; undo restores. Both require demo mode (403 otherwise).
+- Tamper is **one-way**: the original payload is saved in the `tamper_backup` table first, so a
+  second tamper returns 409 instead of re-applying (and thereby reverting) the edit, and undo
+  survives a server restart. Undo with nothing to undo also returns 409.
+- UI: Tamper is disabled while the chain is BROKEN, Undo while it is verified; the buttons are
+  hidden when demo mode is off. Evidence also: `test_tamper_is_one_way_and_undo_is_the_only_way_back`,
+  `test_tamper_endpoints_with_demo_mode_off_return_403_and_leave_the_chain_intact`,
+  `test_tamper_backup_survives_a_restart_and_a_second_tamper_is_refused`.
 
 #### FR-32: Persist the chain across restarts
 **Week 6** · **Status: Implemented** · Evidence: `test_chain_persists_across_restarts_and_rejects_empty_secret`.
@@ -399,8 +406,23 @@ unless the Operator asks. Realizes UJ-3.
 #### FR-38: Restore with integrity re-check
 **Week 3 / 6** · **Status: Implemented** · Evidence: `test_vault_wrong_passphrase_fails_cleanly`,
 `test_vault_detects_tampered_blob_and_metadata`, `test_quarantine_restore_flow_keeps_original_and_protects_demo_drive`.
-- Restore decrypts into `data/restored/` (never back to the Drive), re-hashes, and fails cleanly
-  on a wrong passphrase or altered data.
+- Restore (shown in the UI as "Export copy & verify") decrypts into `data/restored/` (never back
+  to the Drive), re-hashes, and fails cleanly on a wrong passphrase or altered data. It is a
+  non-destructive export: the vault entry stays.
+- Quarantine is idempotent by SHA-256: the same content (even from a rescan, with a new event id)
+  returns the existing vault entry (200) instead of a duplicate. The UI matches files to vault
+  entries by SHA-256, so the status survives tab switches, reloads and exports.
+- The exported file gets a `.quarantined` suffix and is never overwritten (repeats become `-2`,
+  `-3`). The UI asks for confirmation before exporting a SUSPICIOUS or CRITICAL file.
+- Read-only visibility: `GET /api/quarantine/exports` lists the copies in `data/restored/` per
+  vault entry (matched on the `<id[:8]>_` prefix, so it survives reloads) and
+  `GET /api/audit/records` (`scope`, `action`, `limit`) lists the newest audit records, with names
+  hidden in privacy mode. Neither changes the vault or the chain. Evidence:
+  `test_exports_listing_and_audit_records_are_read_only_views`.
+- Quarantine, export and delete-original each append a `VAULT_ACTION` record (reserved
+  `scan_id` `vault`; ids, name and SHA-256 only) to the audit chain. Such records are excluded
+  from signed scan reports. An unknown id returns 404. Evidence:
+  `test_vault_actions_are_chained_and_exports_never_overwrite`.
 
 #### FR-39: Delete an original only on explicit request
 **Week 1 (integrity vs availability)** · **Status: Implemented** · Evidence:

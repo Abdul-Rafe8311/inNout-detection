@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -40,6 +42,44 @@ def validate_cipher(name: str) -> str:
     return key
 
 
+log = logging.getLogger("aegis.config")
+
+# Key shapes accepted before a key is ever sent to a provider. A pasted key that picked up a
+# line-wrap hyphen, a quote or a stray character fails here with a clear message instead of
+# surfacing later as "authentication rejected".
+KEY_FORMATS: dict[str, re.Pattern[str]] = {
+    "AEGIS_MB_AUTH_KEY": re.compile(r"^[A-Za-z0-9]{20,64}$"),  # abuse.ch Auth-Key
+    "AEGIS_VT_API_KEY": re.compile(r"^[0-9a-fA-F]{64}$"),  # VirusTotal v3: 64 hex characters
+}
+
+
+def clean_api_key(name: str, raw: str) -> tuple[str, str | None]:
+    """Normalise a pasted API key. Returns ``(usable_key, problem)``.
+
+    Surrounding whitespace, newlines and matching quotes are stripped. Anything else that does
+    not fit the provider's key format is *not* repaired (guessing would send a wrong key): the
+    key is dropped, which disables that provider, and ``problem`` explains why. The key itself
+    is never included in the message.
+    """
+    key = raw.strip().strip("\"'").strip()
+    if not key:
+        return "", None
+    if re.search(r"\s", key):
+        return "", f"{name} contains whitespace or a line break inside the key; use one line"
+    if not KEY_FORMATS[name].fullmatch(key):
+        hint = " (a hyphen usually comes from a wrapped paste)" if "-" in key else ""
+        return "", f"{name} is not a valid key format{hint}; the provider is disabled until fixed"
+    return key, None
+
+
+def _origins(raw: str) -> list[str]:
+    """Parse AEGIS_EXTRA_ORIGINS: trim, drop a trailing slash (browsers never send one)."""
+    origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    if "*" in origins:
+        raise ConfigError("AEGIS_EXTRA_ORIGINS must list exact origins; '*' is refused")
+    return origins
+
+
 def _bool(name: str, default: bool) -> bool:
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
@@ -66,6 +106,7 @@ class Settings:
     allowed_origins: tuple[str, ...]
     intel_offline: bool
     vt_daily_quota: int
+    key_problems: tuple[str, ...] = ()
 
     @property
     def max_scan_file_size_bytes(self) -> int:
@@ -76,6 +117,11 @@ class Settings:
 def get_settings() -> Settings:
     """Load settings once (reads backend/.env if present)."""
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    mb_key, mb_problem = clean_api_key("AEGIS_MB_AUTH_KEY", os.getenv("AEGIS_MB_AUTH_KEY", ""))
+    vt_key, vt_problem = clean_api_key("AEGIS_VT_API_KEY", os.getenv("AEGIS_VT_API_KEY", ""))
+    problems = tuple(p for p in (mb_problem, vt_problem) if p)
+    for problem in problems:
+        log.warning("config: %s", problem)
     return Settings(
         max_scan_file_size_mb=int(os.getenv("AEGIS_MAX_SCAN_FILE_SIZE_MB", "50")),
         scan_workers=int(os.getenv("AEGIS_SCAN_WORKERS", "4")),
@@ -86,8 +132,8 @@ def get_settings() -> Settings:
         vault_passphrase=os.getenv("AEGIS_VAULT_PASSPHRASE", ""),
         hmac_secret=os.getenv("AEGIS_HMAC_SECRET", ""),
         local_ioc_path=Path(os.getenv("AEGIS_LOCAL_IOC_PATH", "../qa_demo/local_ioc.txt")),
-        mb_auth_key=os.getenv("AEGIS_MB_AUTH_KEY", ""),
-        vt_api_key=os.getenv("AEGIS_VT_API_KEY", ""),
+        mb_auth_key=mb_key,
+        vt_api_key=vt_key,
         demo_drive_path=Path(
             os.getenv("AEGIS_DEMO_DRIVE_PATH", "../qa_demo/sample_usb_drive")
         ).resolve(),
@@ -97,8 +143,9 @@ def get_settings() -> Settings:
         allowed_origins=(
             "http://localhost:5173",
             "http://127.0.0.1:5173",
-            *[o.strip() for o in os.getenv("AEGIS_EXTRA_ORIGINS", "").split(",") if o.strip()],
+            *_origins(os.getenv("AEGIS_EXTRA_ORIGINS", "")),
         ),
         intel_offline=_bool("AEGIS_INTEL_OFFLINE", False),
         vt_daily_quota=int(os.getenv("AEGIS_VT_DAILY_QUOTA", "500")),
+        key_problems=problems,
     )

@@ -22,14 +22,23 @@ backend/.venv/bin/python qa_demo/generate_payloads.py       # creates the 12 ine
 cd frontend && npm install && cd ..
 ```
 
+**Windows with MSYS2 installed?** Then `python` may resolve to `C:\msys64\mingw64\bin\python.exe`,
+which breaks `pip` (`externally-managed-environment`). Run `where python`, and always build the
+venv with the launcher: `py -3.12 -m venv backend\.venv`, then use `backend\.venv\Scripts\python`
+for everything (it does not matter which `python` is on `PATH` after that).
+
 ### `backend/.env`: the settings that matter
 
 | Variable | Meaning |
 |---|---|
 | `AEGIS_VAULT_PASSPHRASE` | **Set a real one.** Required for quarantine. Never reuse a real password. |
 | `AEGIS_HMAC_SECRET` | Secret for the audit chain. If empty, one is generated into `data/hmac.secret`. |
-| `AEGIS_MB_AUTH_KEY` | Free abuse.ch key for MalwareBazaar. Empty = that provider is off. |
-| `AEGIS_VT_API_KEY` | Free VirusTotal key (4 requests/min, 500/day). Empty = off. |
+| `AEGIS_MB_AUTH_KEY` | Free abuse.ch key for MalwareBazaar (letters and digits). Empty = that provider is off. |
+| `AEGIS_VT_API_KEY` | Free VirusTotal key (64 hex characters; 4 requests/min, 500/day). Empty = off. |
+
+Keys are trimmed and checked at start-up. A key with a stray hyphen, space or line break (a
+wrapped paste) is **not** sent: that provider is switched off and the log says which variable
+to fix.
 | `AEGIS_INTEL_OFFLINE` | `true` = no network lookups at all (local IOC list only). |
 | `AEGIS_PORT` | API port (default 8000). If you change it, set `VITE_BACKEND_PORT` in `frontend/.env` to the same number. |
 | `AEGIS_REDACT_FILENAMES` | `true` = filenames hidden in signed reports. |
@@ -105,7 +114,7 @@ port, on purpose: the API only accepts requests from `localhost:5173`).
   by `event_id`. The Pydantic models and `telemetry.ts` are checked against each other by a
   test. Show the forensic drawer's reasons and MITRE links.
 * **M5 (QA, payloads, docs, GRC).** `generate_payloads.py` makes inert files with known
-  expected tiers; 130+ tests (intel mocked, tests never touch real services); the risk register,
+  expected tiers; 150+ tests (intel mocked, tests never touch real services); the risk register,
   threat model, privacy and crypto docs; `VIVA_QA.md`. Own the GRC story: NIST CSF 2.0 and
   ISO 27001 A.7.10 / A.8.7, and the list of known gaps.
 

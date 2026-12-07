@@ -1,3 +1,4 @@
+import Hint from "./Hint";
 import { useMemo, useState } from "react";
 import { verifyReport } from "../api";
 import type { Row } from "../hooks/useAegisSocket";
@@ -38,7 +39,10 @@ export default function ReportPanel({ files }: { files: Row[] }) {
 
   return (
     <section className="rounded-lg border border-line bg-card p-4">
-      <h2 className="text-sm font-medium text-slate-200">Signed scan reports</h2>
+      <h2 className="text-sm font-medium text-slate-200">
+        Signed scan reports
+        <Hint text="Pick a scan, sign its report, then verify it. Verification checks the signature against the public key, so it fails if even one digit of the report changes. Anyone can verify offline with backend/scripts/verify_report.py." />
+      </h2>
       <p className="mt-1 text-xs text-slate-400">
         The report is canonical JSON signed with the station key. Any change to it, even one
         digit, makes verification fail.

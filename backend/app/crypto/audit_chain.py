@@ -28,6 +28,10 @@ def canonical_json(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+class AlreadyTampered(Exception):
+    """The demo tamper is one-way: undo it before tampering again."""
+
+
 @dataclass(frozen=True)
 class VerifyOutcome:
     valid: bool
@@ -44,7 +48,6 @@ class AuditChain:
         self._secret = secret.encode()
         self.lock = threading.RLock()
         self._db = sqlite3.connect(str(db_path), check_same_thread=False)
-        self._backup: dict[int, str] = {}
         with self.lock, self._db:
             self._db.executescript(
                 """
@@ -56,6 +59,8 @@ class AuditChain:
                 CREATE TABLE IF NOT EXISTS enrichments(
                     file_event_id TEXT PRIMARY KEY, scan_id TEXT NOT NULL, payload TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS enrich_scan ON enrichments(scan_id);
+                CREATE TABLE IF NOT EXISTS tamper_backup(
+                    idx INTEGER PRIMARY KEY, payload TEXT NOT NULL);
                 """
             )
         with self.lock:
@@ -126,6 +131,35 @@ class AuditChain:
             ).fetchall()
         return [{**json.loads(p), "chain_index": i, "chain_hash": h} for p, i, h in rows]
 
+    def records(
+        self, limit: int = 50, scope: str = "all", action: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Read-only view of the newest records, newest first.
+
+        ``scope``: ``all``, ``vault`` (vault actions) or ``scans`` (scanned files). ``action``
+        narrows vault records to one action (QUARANTINE, EXPORT, DELETE_ORIGINAL). Payloads are
+        shown as stored, so a tampered record shows its tampered content.
+        """
+        where, args = "", ()
+        if scope == "vault":
+            where, args = "WHERE scan_id = ?", ("vault",)
+        elif scope == "scans":
+            where, args = "WHERE scan_id != ?", ("vault",)
+        with self.lock:
+            rows = self._db.execute(
+                f"SELECT idx, payload, chain_hash FROM audit_log {where} ORDER BY idx DESC",  # noqa: S608 - fixed clauses, bound args
+                args,
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for idx, payload, chain_hash in rows:
+            data = json.loads(payload)
+            if action and data.get("action") != action:
+                continue
+            out.append({**data, "idx": idx, "chain_hash": chain_hash})
+            if len(out) >= limit:
+                break
+        return out
+
     def save_enrichment(self, file_event_id: str, scan_id: str, payload: str) -> None:
         with self.lock, self._db:
             self._db.execute(
@@ -141,10 +175,22 @@ class AuditChain:
         return {fid: json.loads(p) for fid, p in rows}
 
     # ---- demo-only tampering --------------------------------------------------------------
+    def is_tampered(self) -> bool:
+        """True while a demo tamper is outstanding (its backup is kept in the database, so
+        this survives a server restart and an undo is always possible)."""
+        with self.lock:
+            return self._db.execute("SELECT 1 FROM tamper_backup LIMIT 1").fetchone() is not None
+
     def tamper(self, idx: int | None = None) -> int | None:
         """Silently flip one stored record's tier to SAFE (what an attacker hiding a detection
-        would do). Returns the edited index, or None when the log is empty."""
+        would do). Returns the edited index, or None when the log is empty.
+
+        One-way: the original payload is saved first and a second call raises
+        ``AlreadyTampered`` instead of re-applying (and thereby reverting) the edit.
+        """
         with self.lock:
+            if self.is_tampered():
+                raise AlreadyTampered("The audit log is already tampered: undo it first")
             n = self._last_idx
             if n == 0:
                 return None
@@ -155,22 +201,23 @@ class AuditChain:
             original = row[0]
             data = json.loads(original)
             data["tier"] = "SAFE" if data.get("tier") != "SAFE" else "CRITICAL"
-            self._backup.setdefault(idx, original)
             with self._db:
+                self._db.execute("INSERT INTO tamper_backup VALUES(?,?)", (idx, original))
                 self._db.execute(
                     "UPDATE audit_log SET payload=? WHERE idx=?", (canonical_json(data), idx)
                 )
             return idx
 
     def undo_tamper(self) -> bool:
-        """Restore records edited by ``tamper`` (keeps rehearsals repeatable)."""
+        """Restore records edited by ``tamper``. False when nothing was tampered."""
         with self.lock:
-            if not self._backup:
+            rows = self._db.execute("SELECT idx, payload FROM tamper_backup").fetchall()
+            if not rows:
                 return False
             with self._db:
-                for idx, original in self._backup.items():
+                for idx, original in rows:
                     self._db.execute("UPDATE audit_log SET payload=? WHERE idx=?", (original, idx))
-            self._backup.clear()
+                self._db.execute("DELETE FROM tamper_backup")
             return True
 
     def close(self) -> None:

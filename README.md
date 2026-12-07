@@ -46,15 +46,67 @@ cd backend && .venv/bin/python -m app
 cd frontend && npm run dev
 ```
 
+**Windows (Command Prompt or PowerShell).** Use the official `py` launcher, not whatever
+`python` is first on your `PATH` (see the MSYS2 note below):
+
+```bat
+git clone https://github.com/Abdul-Rafe8311/inNout-detection.git
+cd inNout-detection
+
+py -3.12 -m venv backend\.venv
+backend\.venv\Scripts\python -m pip install -r backend\requirements.txt
+copy backend\.env.example backend\.env
+rem now edit backend\.env: set AEGIS_VAULT_PASSPHRASE
+backend\.venv\Scripts\python qa_demo\generate_payloads.py
+cd frontend && npm install && cd ..
+
+rem terminal 1: API
+cd backend && .venv\Scripts\python -m app
+rem terminal 2: dashboard
+cd frontend && npm run dev
+```
+
+> **MSYS2 / Git-Bash users:** if `python --version` resolves to `C:\msys64\mingw64\bin\python.exe`,
+> `pip` fails with `externally-managed-environment` or is broken. That interpreter cannot build
+> this project's environment. Always create the venv with `py -3.12 -m venv backend\.venv`;
+> `python -m app` also prints a warning if it is started under MSYS2 Python.
+>
+> **API keys:** paste each key on one line in `backend\.env`, with no quotes or hyphens from a
+> wrapped paste. A key in the wrong format is ignored (that provider stays off) and a warning
+> naming the variable is logged. Keys belong only in `backend\.env`, never in `.env.example`.
+
 Open the dashboard and click **Simulate USB**. Run `python -m app warm_cache` (from `backend/`)
-shortly before a live demo to pre-fill the threat-intel cache. Windows commands are in the
+shortly before a live demo to pre-fill the threat-intel cache. More Windows detail is in the
 runbook.
 
 ```bash
-backend/.venv/bin/python -m pytest      # tests (intel is mocked: no real services or keys)
+backend/.venv/bin/python -m pytest      # 157 tests (intel is mocked: no real services or keys)
 (cd backend && .venv/bin/ruff check .)  # lint
 (cd frontend && npm run build)          # strict TypeScript build
 ```
+
+Windows Command Prompt equivalents:
+
+```bat
+backend\.venv\Scripts\python -m pytest
+cd backend && .venv\Scripts\ruff check . && cd ..
+cd frontend && npm run build && cd ..
+```
+
+Two tests are known to fail on some Windows machines for environment reasons (a `yara` rule
+compile error in `test_rtlo_exe_is_critical`, and `test_key_sizes_certificates_and_persistence`);
+they fail identically on a clean checkout. Everything else passes.
+
+### Good to know
+- **Live tab:** shows the current scan only. Tick *Include earlier scans* for the all-time view.
+- **Tamper demo (Integrity tab):** *tamper* is one-way (a second click returns 409) and *undo* is
+  the only way back. The original record is kept in the database, so undo still works after a
+  restart. Both need `AEGIS_DEMO_MODE=true` (403 otherwise).
+- **Vault:** quarantine copies, never moves. *Export copy & verify* writes `*.quarantined` to
+  `backend/data/restored/` (never overwriting an earlier export) and keeps the vault entry.
+  Quarantine, export and delete-original are each chained into the audit log. The Integrity
+  tab lists exported copies per item (with a *Copy path* button) and has a read-only, filterable
+  "Audit trail records" viewer.
 
 ## Documentation
 
