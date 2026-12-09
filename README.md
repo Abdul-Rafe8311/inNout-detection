@@ -124,15 +124,13 @@ they fail identically on a clean checkout. Everything else passes.
 
 ## Team
 
-Replace the placeholders with your names before submitting.
-
 | Member | Name | Module they present | Where to look |
 |---|---|---|---|
-| **M1** | [Member 1 name] | Backend and OS: USB monitor, safe traversal, AES-256-GCM quarantine vault | `backend/app/core/` |
-| **M2** | [Member 2 name] | Detection and threat intel: entropy, magic bytes, XOR, YARA, risk scoring, intel providers | `backend/app/engine/` |
-| **M3** | [Member 3 name] | API, integrity and signatures: WebSocket hub, audit hash chain, keystore, signed reports | `backend/app/api/`, `backend/app/crypto/` |
-| **M4** | [Member 4 name] | Frontend UI/UX: SOC dashboard, forensic drawer, risk matrix, integrity panels | `frontend/src/` |
-| **M5** | [Member 5 name] | QA, payloads, docs and GRC: tests, demo files, risk register, privacy, viva Q&A | `qa_demo/`, `docs/` |
+| **M1** | Abdul Rafe | Backend and OS: USB monitor, safe traversal, AES-256-GCM quarantine vault | `backend/app/core/` |
+| **M2** | Shivam Kumar | Detection and threat intel: entropy, magic bytes, XOR, YARA, risk scoring, intel providers | `backend/app/engine/` |
+| **M3** | Daniyal | API, integrity and signatures: WebSocket hub, audit hash chain, keystore, signed reports | `backend/app/api/`, `backend/app/crypto/` |
+| **M4** | Sabeeh | Frontend UI/UX: SOC dashboard, forensic drawer, risk matrix, integrity panels | `frontend/src/` |
+| **M5** | Ayyan | QA, payloads, docs and GRC: tests, demo files, risk register, privacy, viva Q&A | `qa_demo/`, `docs/` |
 
 ## Honest limits
 
