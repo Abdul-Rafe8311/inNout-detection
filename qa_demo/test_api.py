@@ -238,7 +238,7 @@ def test_sign_report_endpoint_then_verify_and_tamper_detection(client, alg):
         "total": N, "safe": 3, "suspicious": 2, "critical": 7,
         "final": {"safe": 3, "suspicious": 2, "critical": 7},  # offline: no enrichment
     }
-    assert len(report["files"]) == N and report["station"] == "AEGIS Scanner Station"
+    assert len(report["files"]) == N and report["station"] == "InNout Scanner Station"
     assert all(f["chain_index"] for f in report["files"])
     ok = client.post("/api/reports/verify", json={k: body[k] for k in ("report", "signature_b64", "algorithm", "public_key_pem")})
     assert ok.json()["valid"] is True and ok.json()["matches_station_key"] is True

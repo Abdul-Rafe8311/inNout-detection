@@ -1,4 +1,4 @@
-# AEGIS USB
+# InNout
 
 [![CI](https://github.com/Abdul-Rafe8311/inNout-detection/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Abdul-Rafe8311/inNout-detection/actions/workflows/ci.yml)
 
@@ -9,7 +9,7 @@ A real-time USB malware screening, threat-intelligence and forensic-integrity sy
 the IS-353 Information Security course project (NUST SEECS). Every major feature maps to a
 lecture week; see the **About** tab in the app or [`docs/COURSE_MAPPING.md`](docs/COURSE_MAPPING.md).
 
-![AEGIS USB dashboard after clicking Simulate: 12 files scanned, 3 safe, 2 suspicious, 7 critical, with the entropy chart, risk matrix and scan queue](docs/images/dashboard.jpg)
+![InNout dashboard after clicking Simulate USB: 5 files scanned, 1 safe, 0 suspicious, 4 critical, with the entropy chart, risk matrix and scan queue](docs/images/dashboard.jpg)
 
 *The Live tab after **Simulate USB**: 12 inert demo files scanned into 3 safe / 2 suspicious /
 7 critical, entropy per file, the likelihood × impact risk matrix, and the live scan queue.*
@@ -115,7 +115,7 @@ they fail identically on a clean checkout. Everything else passes.
 | [`qa_demo/README.md`](qa_demo/README.md) | Setup, "10 minutes before class" runbook, 5-minute demo script, troubleshooting |
 | [`docs/COURSE_MAPPING.md`](docs/COURSE_MAPPING.md) | Lecture week → feature → files, with C/I/A tags and honest gaps |
 | [`docs/RESEARCH.md`](docs/RESEARCH.md) | USB threat landscape, case studies, commercial kiosks, what we do differently |
-| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | USB attack surface, trust boundaries, STRIDE for AEGIS itself |
+| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | USB attack surface, trust boundaries, STRIDE for InNout itself |
 | [`docs/CRYPTO_DESIGN.md`](docs/CRYPTO_DESIGN.md) | Why each algorithm, measured AES-vs-3DES and signature benchmarks, what a CA adds |
 | [`docs/RISK_REGISTER.md`](docs/RISK_REGISTER.md) | 14 scored risks with treatments, NIST CSF 2.0 and ISO 27001 mapping |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) | GDPR principles applied, redaction, retention, third-party transfers |
@@ -137,7 +137,7 @@ Replace the placeholders with your names before submitting.
 ## Honest limits
 
 Static analysis only (no sandbox), so a brand-new threat can pass. **BadUSB-style device attacks
-are not detected.** AEGIS reports; it cannot stop the OS mounting a drive. The self-signed
+are not detected.** InNout reports; it cannot stop the OS mounting a drive. The self-signed
 certificates add no trust by themselves, and the local API has no login (it is bound to
 localhost and checks request origins). Details: [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md)
 and [`docs/RISK_REGISTER.md`](docs/RISK_REGISTER.md).

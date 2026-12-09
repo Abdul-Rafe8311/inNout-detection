@@ -9,7 +9,7 @@ from .config import get_settings
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m app", description="AEGIS USB backend")
+    parser = argparse.ArgumentParser(prog="python -m app", description="InNout backend")
     parser.add_argument(
         "command", nargs="?", default="serve", choices=["serve", "warm_cache"],
         help="serve (default): run the API on AEGIS_PORT; warm_cache: pre-fill the intel cache",

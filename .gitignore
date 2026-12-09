@@ -21,3 +21,7 @@ env.txt
 _bmad/
 _bmad-output/
 .claude/skills/
+
+# Local fake-USB demo (not part of the repo)
+fake_usb/
+fake_usb_ioc.txt

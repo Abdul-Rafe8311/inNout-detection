@@ -21,7 +21,7 @@ from cryptography.x509.oid import NameOID
 
 ALGORITHMS = ("rsa-pss", "dsa", "ed25519")
 PrivateKey = rsa.RSAPrivateKey | dsa.DSAPrivateKey | ed25519.Ed25519PrivateKey
-STATION_NAME = "AEGIS Scanner Station"
+STATION_NAME = "InNout Scanner Station"
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ def public_key_fingerprint(public_key: object) -> str:
 def _self_signed_cert(key: PrivateKey) -> x509.Certificate:
     name = x509.Name([
         x509.NameAttribute(NameOID.COMMON_NAME, STATION_NAME),
-        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "AEGIS USB (IS-353 course project)"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "InNout (IS-353 course project)"),
     ])
     now = datetime.now(UTC)
     builder = (

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline verification of an AEGIS USB signed report. No server and no `app` package needed.
+"""Offline verification of an InNout signed report. No server and no `app` package needed.
 
 Usage:
     python verify_report.py signed_report.json [--fingerprint HEX] [--export DIR]

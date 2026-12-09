@@ -124,7 +124,7 @@ export default function SignReport({ scanId }: { scanId: string | null }) {
           </dl>
           <ReportSummary report={signed.report as unknown as ReportBody} />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => downloadJson(`aegis-report-${signed.report.scan_id as string}.${signed.algorithm}.json`, signed)}
+            <button type="button" onClick={() => downloadJson(`innout-report-${signed.report.scan_id as string}.${signed.algorithm}.json`, signed)}
               className="rounded border border-line px-2.5 py-1 text-xs text-slate-200 hover:bg-line/60">
               Download signed JSON
             </button>

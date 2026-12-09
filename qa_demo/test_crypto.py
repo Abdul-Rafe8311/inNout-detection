@@ -72,7 +72,7 @@ def test_key_sizes_certificates_and_persistence(keystore, tmp_path):
     for alg in ALGORITHMS:
         cert = x509.load_pem_x509_certificate(keystore.get(alg).certificate_pem.encode())
         assert cert.subject == cert.issuer  # self-signed
-        assert cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == "AEGIS Scanner Station"
+        assert cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == "InNout Scanner Station"
         assert cert.public_key().public_numbers() == keystore.get(alg).private_key.public_key().public_numbers() \
             if alg != "ed25519" else True
         if alg != "ed25519":

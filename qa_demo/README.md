@@ -1,4 +1,4 @@
-# AEGIS USB: setup, runbook and demo script
+# InNout: setup, runbook and demo script
 
 *Plug in a drive. See the verdict (hashed, scored, checked against threat intel and
 cryptographically signed) before anyone opens a file.*
@@ -82,7 +82,7 @@ port, on purpose: the API only accepts requests from `localhost:5173`).
 
 | Time | Do | Say |
 |---|---|---|
-| 0:00 | Live tab, empty. | "A USB drive can attack before anyone opens a file. AEGIS screens it and gives a verdict you can verify." |
+| 0:00 | Live tab, empty. | "A USB drive can attack before anyone opens a file. InNout screens it and gives a verdict you can verify." |
 | 0:30 | Click **Simulate USB**. | "Same code path as a real stick; the demo uses 12 inert files." Counters run to 3 / 2 / 7; banner flashes. |
 | 1:15 | Point at the entropy chart and the **risk matrix**. | "Entropy shows random-looking files above the dashed 7.2 line. Risk is likelihood × impact on a 5×5 matrix." |
 | 1:45 | Open `invoice.pdf`, then `blob.dat` in the drawer. | "A PDF that is really an executable (magic bytes MZ). And this one is a hidden PE encrypted with a single-byte XOR; we recover key 0x5A." |
@@ -123,11 +123,11 @@ port, on purpose: the API only accepts requests from `localhost:5173`).
 Download the signed JSON from the Sign report panel, then:
 
 ```bash
-python backend/scripts/verify_report.py aegis-report-<id>.rsa-pss.json
+python backend/scripts/verify_report.py innout-report-<id>.rsa-pss.json
 # pin the key you trust (fingerprint shown in the UI / printed by the script):
-python backend/scripts/verify_report.py aegis-report-<id>.rsa-pss.json --fingerprint <hex>
+python backend/scripts/verify_report.py innout-report-<id>.rsa-pss.json --fingerprint <hex>
 # let OpenSSL check the same signature (RSA-PSS):
-python backend/scripts/verify_report.py aegis-report-<id>.rsa-pss.json --export out
+python backend/scripts/verify_report.py innout-report-<id>.rsa-pss.json --export out
 openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 \
         -verify out/public.pem -signature out/signature.bin out/report.json
 ```

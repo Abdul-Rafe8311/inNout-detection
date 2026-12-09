@@ -73,7 +73,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         audit.close()
 
 
-app = FastAPI(title="AEGIS USB", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="InNout", version="0.2.0", lifespan=lifespan)
 
 
 @app.middleware("http")

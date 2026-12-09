@@ -59,7 +59,7 @@ export default function HeaderStatus({ connected, demoMode, drives, audit }: Pro
     <header className="border-b border-line bg-card">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
         <div className="flex items-center gap-3">
-          <span className="text-lg font-semibold tracking-wide text-slate-100">AEGIS&nbsp;USB</span>
+          <span className="text-lg font-semibold tracking-wide text-slate-100">InNout</span>
           <span className="flex items-center gap-2 font-mono text-xs" role="status">
             <span className={`h-2.5 w-2.5 rounded-full ${connected ? "animate-pulse bg-live" : "bg-critical"}`} />
             <span className={connected ? "text-live" : "text-critical"}>

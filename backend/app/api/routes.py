@@ -121,7 +121,7 @@ async def simulate(request: Request) -> SimulateResponse:
         if existing.is_alive():
             raise HTTPException(409, "Simulated drive is already being scanned")
         monitor.eject(SIM_DRIVE)
-    info = DriveInfo(SIM_DRIVE, "AEGIS_DEMO", "simulated", 0, simulated=True)
+    info = DriveInfo(SIM_DRIVE, "INNOUT_DEMO", "simulated", 0, simulated=True)
     job = monitor.start_scan(str(root), info)
     return SimulateResponse(scan_id=job.scan_id, drive=SIM_DRIVE)
 

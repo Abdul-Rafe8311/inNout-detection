@@ -49,7 +49,7 @@ function Walkthrough() {
         <Faq q="What is out of scope?">
           <ul className="list-disc space-y-1 pl-5">
             <li>Static analysis only: files are never run in a sandbox, so a brand-new threat can pass.</li>
-            <li>BadUSB-style attacks (a device that pretends to be a keyboard) are <b>not</b> detected or blocked, and AEGIS cannot stop the OS from mounting a drive.</li>
+            <li>BadUSB-style attacks (a device that pretends to be a keyboard) are <b>not</b> detected or blocked, and InNout cannot stop the OS from mounting a drive.</li>
             <li>Authenticode is checked for presence and structure, not for a trusted certificate chain.</li>
             <li>The local API has no login: it listens on localhost and checks request origins.</li>
           </ul>
@@ -88,7 +88,7 @@ export default function AboutPanel() {
               <tr>
                 <th className="py-2 pr-3 font-medium">Week</th>
                 <th className="py-2 pr-3 font-medium">Topic</th>
-                <th className="py-2 pr-3 font-medium">Where it lives in AEGIS USB</th>
+                <th className="py-2 pr-3 font-medium">Where it lives in InNout</th>
                 <th className="py-2 pr-3 font-medium">CIA</th>
                 <th className="py-2 pr-3 font-medium">Status</th>
                 <th className="py-2 font-medium">Files</th>
