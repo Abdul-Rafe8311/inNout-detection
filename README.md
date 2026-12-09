@@ -11,8 +11,8 @@ lecture week; see the **About** tab in the app or [`docs/COURSE_MAPPING.md`](doc
 
 ![InNout dashboard after clicking Simulate USB: 5 files scanned, 1 safe, 0 suspicious, 4 critical, with the entropy chart, risk matrix and scan queue](docs/images/dashboard.jpg)
 
-*The Live tab after **Simulate USB**: 12 inert demo files scanned into 3 safe / 2 suspicious /
-7 critical, entropy per file, the likelihood × impact risk matrix, and the live scan queue.*
+*The Live tab after **Simulate USB**: 5 inert test files scanned into 1 safe / 0 suspicious /
+4 critical (one file raised from suspicious by threat intel), entropy per file, the likelihood × impact risk matrix, and the live scan queue.*
 
 ## What it does
 
